@@ -19,7 +19,8 @@ namespace Rino.Dtos.Components
         Shorts = 11,
         TodayInCostaRica = 12,
         VideoPlayer = 13,
-        ProgramsGrid = 14
+        ProgramsGrid = 14,
+        WebSections = 15
     }
 
 

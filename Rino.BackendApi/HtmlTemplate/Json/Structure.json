@@ -507,6 +507,21 @@
           "GalleryId": 0,
           "Html": ""
         }
+      },
+      {
+        "Name": "Secciones web",
+        "Control": "",
+        "Icon": "mdi-view-dashboard-outline",
+        "Type": 15,
+        "CategoryId": 3,
+        "Html": "<div class='block'><section class='programas-grid' aria-label='Secciones web'><ul class='programas-lista'><li><div class='img'></div><h4>Sección 1</h4><p>Descripción</p></li><li><div class='img'></div><h4>Sección 2</h4><p>Descripción</p></li><li><div class='img'></div><h4>Sección 3</h4><p>Descripción</p></li></ul></section></div>",
+        "Css": "",
+        "Structure": {
+          "Title": "",
+          "CategoryId": 0,
+          "GalleryId": 0,
+          "Html": ""
+        }
       }
     ]
   },

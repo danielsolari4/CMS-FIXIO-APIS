@@ -24,6 +24,7 @@ namespace Rino.Dtos.Factories
                 case ComponentType.TodayInCostaRica: return new ComponentTodayInCostaRicaDto();
                 case ComponentType.VideoPlayer: return new ComponentVideoPlayerDto();
                 case ComponentType.ProgramsGrid: return new ComponentProgramsGridDto();
+                case ComponentType.WebSections: return new ComponentWebSectionsDto();
                 default:
                     return null;
             }
@@ -48,6 +49,7 @@ namespace Rino.Dtos.Factories
                 case ComponentType.TodayInCostaRica: return new ComponentInstanceTodayInCostaRicaJson();
                 case ComponentType.VideoPlayer: return new ComponentInstanceVideoPlayerJson();
                 case ComponentType.ProgramsGrid: return new ComponentInstanceProgramsGridJson();
+                case ComponentType.WebSections: return new ComponentInstanceWebSectionsJson();
                 default:
                     return null;
             }

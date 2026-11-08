@@ -160,6 +160,11 @@ namespace Rino.Dtos.JsonEntities
     {
     }
 
+    /// <summary>"Secciones web" (tipo 15): igual que "Programas", sin parámetros propios; la lista (hasta 10 secciones) se carga en Configuración → Secciones web y el sitio la lee de la configuración `WebSections`.</summary>
+    public class ComponentInstanceWebSectionsJson : ComponentInstanceBaseJson
+    {
+    }
+
     /// <summary>
     /// "Hoy en Costa Rica": el tipo de cambio y el clima los trae el sitio; acá solo se guardan los datos que carga el editor:
     /// los dos dígitos de la restricción vehicular y, opcionalmente, los precios de los combustibles.
