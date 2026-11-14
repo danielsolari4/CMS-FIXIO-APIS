@@ -36,6 +36,8 @@ namespace Rino.Dtos
     {
         public int? NodeId { get; set; }
         public bool ReducedData { get; set; }
+        /// <summary>Regenera el documento de LayoutInstanceByNode aunque el layout ya este activo.</summary>
+        public bool Force { get; set; }
     }
 
 

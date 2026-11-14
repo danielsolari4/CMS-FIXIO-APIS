@@ -193,10 +193,16 @@ namespace Rino.BackendApi.Controllers
         {
             return await TryJsonResultAsync(async () =>
                 {
-                    if (model != null && model.NodeId.HasValue && model.NodeId > 0)
-                        await SyncLayoutInstances(model.NodeId);
+                    var force = model != null && model.Force;
 
-                    await SyncLayoutInstances();
+                    if (model != null && model.NodeId.HasValue && model.NodeId > 0)
+                    {
+                        await SyncLayoutInstances(model.NodeId, force);
+                        // con force y un nodo puntual no se regeneran los demas
+                        if (force) return Ok();
+                    }
+
+                    await SyncLayoutInstances(null, force);
                     return Ok();
                 });
         }
@@ -235,7 +241,7 @@ namespace Rino.BackendApi.Controllers
         [HttpPost]
         [AllowAnonymous]
         [Route("InternalSyncSolrByNode")]
-        public async Task<IActionResult> InternalSyncSolrByNode()
+        public async Task<IActionResult> InternalSyncSolrByNode([FromQuery] bool force = false)
         {
             return await TryJsonResultAsync(async () =>
                 {
@@ -246,7 +252,8 @@ namespace Rino.BackendApi.Controllers
                         if (string.IsNullOrWhiteSpace(token) || !token.Equals(_appSettings.SyncLayout.Token))
                             return NotFound();
 
-                        await SyncLayoutInstances();
+                        // ?force=true regenera LayoutInstanceByNode completo (reindex tras restaurar la base)
+                        await SyncLayoutInstances(null, force);
                         return Ok();
                     }
 
@@ -255,11 +262,11 @@ namespace Rino.BackendApi.Controllers
 
         }
 
-        private async Task SyncLayoutInstances(int? nodeId = null)
+        private async Task SyncLayoutInstances(int? nodeId = null, bool force = false)
         {
             await TryJsonResultAsync(async () =>
             {
-                await _manager.SyncAllLayoutInstances(nodeId);
+                await _manager.SyncAllLayoutInstances(nodeId, force);
                 return Ok();
             });
         }

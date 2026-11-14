@@ -313,7 +313,9 @@ namespace Rino.Managers
                         if (order == null || !order.Any()) continue;
 
                         var selected = order.FirstOrDefault();
-                        if (selected == null || selected.IsEnabled) continue;
+                        // force: reconstruye el documento de LayoutInstanceByNode aunque el layout ya figure como activo
+                        // (necesario tras restaurar la base o reiniciar Solr, donde IsEnabled=1 pero el core esta vacio)
+                        if (selected == null || (selected.IsEnabled && !force)) continue;
 
                         //change current layoutinstance
                         var list = res.Where(x => x.NodeId == it.Id).OrderByDescending(s => s.Id).Take(10).ToList();
