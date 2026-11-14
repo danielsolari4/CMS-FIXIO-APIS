@@ -1,0 +1,38 @@
+<dataConfig>
+	<!-- Config de FULL-IMPORT rapida. Mismo documento que db-data-config.xml.
+	     Medias (MediaGallery -> Media) se leen UNA vez con cacheImpl, con desempate por MediaId. Se omite MediaCategory/Category: referenciaba ${Media.Id}, que no existe en ese punto del arbol y nunca devolvia filas. -->
+	<dataSource type="JdbcDataSource"
+                   driver="com.microsoft.sqlserver.jdbc.SQLServerDriver"
+                   url="jdbc:sqlserver://sqlserver:1433;databaseName=CMS_STG_TT_NET_CORE;"
+                   user="sa"
+                   password="3zx7aAY5uZp49F2wuv!9aZ"
+                   batchSize="1000" />
+
+  <document>
+    <entity name="Gallery"
+            query="exec dbo.GetAllSolrGallery"
+            deltaQuery="exec dbo.GetDeltaSolrGallery"
+            deltaImportQuery="exec dbo.GetDeltaQuerySolrGallery '${dih.delta.Id}'">
+      <field column="Id" name="Id" />
+      <field column="Name" name="Name" />
+      <field column="IsEnabled" name="IsEnabled" />
+      <field column="CreationUser" name="CreationUser" />
+      <field column="CreationDate" name="CreationDate" />
+      <field column="LastModificationDate" name="LastModificationDate" />
+      <field column="LastModificationUser" name="LastModificationUser" />
+      <!-- MediaCategory/Category: referenciaba ${Media.Id}, que no existe en ese punto del arbol -->
+      <entity name="MediaGallery" query="select mg.GalleryId, m.Id, m.Title, m.Description, m.SizesPaths, ISNULL(m.MediaUrl, '') MediaUrl, m.Discriminator from MediaGallery mg inner join Media m on m.Id = mg.MediaId order by mg.GalleryId, mg.[Order], mg.MediaId" cacheImpl="SortedMapBackedCache" cacheKey="GalleryId" cacheLookup="Gallery.Id">
+		<field column="Id" name="MediaGalleryId" />
+		<field column="SizesPaths" name="MediaSizesPaths" />
+		<field column="MediaUrl" name="MediaUrls" />
+		<field column="Description" name="Description" />
+		<field column="Discriminator" name="Discriminator" />
+		<field column="Title" name="Title" />
+	</entity>
+    </entity>
+  </document>
+</dataConfig>
+
+
+
+

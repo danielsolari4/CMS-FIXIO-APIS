@@ -276,6 +276,13 @@
       <str name="config">db-data-config.xml</str>
     </lst>
   </requestHandler>
+  <!-- Full-import rapido (join + cache en vez de una consulta por documento). Solo para
+       command=full-import; el delta-import sigue por /dataimport. Necesita heap >= 3g. -->
+  <requestHandler name="/dataimport-fast" class="org.apache.solr.handler.dataimport.DataImportHandler">
+    <lst name="defaults">
+      <str name="config">db-data-config-fast.xml</str>
+    </lst>
+  </requestHandler>
   <requestHandler name="/replication" class="solr.ReplicationHandler" >
     <lst name="master">
         <str name="replicateAfter">startup</str>

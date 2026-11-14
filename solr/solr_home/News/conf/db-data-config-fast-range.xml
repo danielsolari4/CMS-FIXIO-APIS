@@ -1,0 +1,137 @@
+<dataConfig>
+	<!-- Variante POR RANGOS de db-data-config-fast.xml: importa solo las notas con Asset.Id entre lo y hi
+	     y los hijos cacheados se filtran por el mismo rango, asi el cache usa una fraccion de la memoria.
+	     Uso: /dataimport-fast-range?command=full-import&clean=false&commit=true&lo=1&hi=50000 (clean=true solo en la primera) -->
+	<dataSource type="JdbcDataSource"
+                   driver="com.microsoft.sqlserver.jdbc.SQLServerDriver"
+                   url="jdbc:sqlserver://sqlserver:1433;databaseName=CMS_STG_TT_NET_CORE;"
+                   user="sa"
+                   password="3zx7aAY5uZp49F2wuv!9aZ"
+                   batchSize="500" />
+
+	<!-- Config de FULL-IMPORT rapida. Mismo documento que db-data-config.xml, sin consultas por fila.
+	     Relaciones 1 a 1  -> JOIN en la consulta padre.
+	     Relaciones 1 a N  -> misma entidad hija pero con cacheImpl: la tabla se lee UNA vez.
+	     Fuera a proposito: *_es (no hay contenido en idioma 2) y PrintEdition (PrintEditionNew vacia). -->
+	<document>
+	<entity name="Asset" query="select a.Id, a.Status, a.Version, a.IsEnabled, a.IsDeleted, a.DataExtension, a.CreationDate, a.CreationUser, a.LastModificationDate, a.LastModificationUser, a.Discriminator,
+ p.WasPublished, p.PublicationUser, p.PublicationDate, p.ViewsCount, p.VotesCount, p.CommentsCount, p.ShareCount, p.Url, p.IsPrivate, p.ShortUrl, p.IsAlert,
+ n.NewsSourceNewsId, n.ExpirationDate, n.EditorComments,
+ c.Id as AcId, c.Title as AcTitle, c.Volanta as AcVolanta, c.SocialNetworkTitle as AcSocialNetworkTitle, c.Description as AcDescription,
+ pc.Keywords as PcKeywords, pc.Content as PcContent, pc.MetaDescription as PcMetaDescription, pc.MetaKeywords as PcMetaKeywords, pc.MetaAuthor as PcMetaAuthor,
+ t.Id as TplId, t.Name as TplName, t.Class as TplClass
+ from Asset a
+ left join Page p on p.Id = a.Id
+ left join News n on n.Id = p.Id
+ left join AssetContent c on c.AssetId = a.Id and c.LanguageId = 1 and n.Id is not null
+ left join PageContent pc on pc.Id = c.Id
+ left join Template t on t.Id = c.TemplateId and n.Id is not null
+ where a.Discriminator='News' and a.Id between ${dataimporter.request.lo} and ${dataimporter.request.hi}">
+		<field column="Id" name="Id" />
+		<field column="Status" name="Status" />
+		<field column="Version" name="Version" />
+		<field column="IsEnabled" name="IsEnabled" />
+		<field column="IsDeleted" name="IsDeleted" />
+		<field column="DataExtension" name="DataExtension" />
+		<field column="CreationUser" name="CreationUser" />
+		<field column="CreationDate" name="CreationDate" />
+		<field column="LastModificationUser" name="LastModificationUser" />
+		<field column="LastModificationDate" name="LastModificationDate" />
+		<field column="WasPublished" name="WasPublished" />
+		<field column="PublicationUser" name="PublicationUser" />
+		<field column="PublicationDate" name="PublicationDate" />
+		<field column="ViewsCount" name="ViewsCount" />
+		<field column="VotesCount" name="VotesCount" />
+		<field column="CommentsCount" name="CommentsCount" />
+		<field column="ShareCount" name="ShareCount" />
+		<field column="Url" name="Url" />
+		<field column="IsPrivate" name="IsPrivate" />
+		<field column="ShortUrl" name="ShortUrl" />
+		<field column="IsAlert" name="IsAlert" />
+		<field column="NewsSourceNewsId" name="NewsSourceNewsId" />
+		<field column="ExpirationDate" name="ExpirationDate" />
+		<field column="EditorComments" name="EditorComments" />
+		<field column="AcId" name="AssetContentId_en" />
+		<field column="AcTitle" name="Title_en" />
+		<field column="AcVolanta" name="Volanta_en" />
+		<field column="AcSocialNetworkTitle" name="SocialNetworkTitle_en" />
+		<field column="AcDescription" name="Description_en" />
+		<field column="PcKeywords" name="Keywords_en" />
+		<field column="PcKeywords" name="KeywordsParse_en" />
+		<field column="PcContent" name="Content_en" />
+		<field column="PcMetaDescription" name="MetaDescription_en" />
+		<field column="PcMetaKeywords" name="MetaKeywords_en" />
+		<field column="PcMetaAuthor" name="MetaAuthor_en" />
+		<field column="TplId" name="TemplateId" />
+		<field column="TplName" name="TemplateName" />
+		<field column="TplClass" name="TemplateClass" />
+
+		<entity name="RelatedNewsEntity" query="select AssetId, RelatedAssetId from AssetAsset where RelatedAssetId between ${dataimporter.request.lo} and ${dataimporter.request.hi}"
+				cacheImpl="SortedMapBackedCache" cacheKey="RelatedAssetId" cacheLookup="Asset.Id">
+			<field column="AssetId" name="RelatedNews" />
+		</entity>
+
+		<entity name="AssetNode" query="select AssetId, NodeId from AssetNode where AssetId between ${dataimporter.request.lo} and ${dataimporter.request.hi}"
+				cacheImpl="SortedMapBackedCache" cacheKey="AssetId" cacheLookup="Asset.Id">
+			<field column="NodeId" name="Nodes_Id" />
+			<entity name="Node_en" query="select NodeId, Title from NodeContent where LanguageId='1'"
+					cacheImpl="SortedMapBackedCache" cacheKey="NodeId" cacheLookup="AssetNode.NodeId">
+				<field column="Title" name="Nodes_en"/>
+			</entity>
+			<entity name="Node_es" query="select NodeId, Title from NodeContent where LanguageId='2'"
+					cacheImpl="SortedMapBackedCache" cacheKey="NodeId" cacheLookup="AssetNode.NodeId">
+				<field column="Title" name="Nodes_es"/>
+			</entity>
+			<entity name="Node_slug" query="select Id, Description from Node"
+					cacheImpl="SortedMapBackedCache" cacheKey="Id" cacheLookup="AssetNode.NodeId">
+				<field column="Description" name="Nodes_slug"/>
+			</entity>
+			<entity name="Node_Microsite" query="select Id from Node where IsEnabled='1'"
+					cacheImpl="SortedMapBackedCache" cacheKey="Id" cacheLookup="AssetNode.NodeId">
+				<field column="Id" name="Node_Microsite"/>
+			</entity>
+		</entity>
+
+		<entity name="AssetMedia" query="select am.AssetId, m.SizesPaths, m.Discriminator, m.Description, m.MediaUrl from AssetMedia am inner join Media m on m.Id = am.MediaId where am.AssetId between ${dataimporter.request.lo} and ${dataimporter.request.hi}"
+				cacheImpl="SortedMapBackedCache" cacheKey="AssetId" cacheLookup="Asset.Id">
+			<field column="SizesPaths" name="MediaSizesPaths"/>
+			<field column="Discriminator" name="MediaDiscriminator"/>
+			<field column="Description" name="MediaDescription"/>
+			<field column="MediaUrl" name="MediaUrl"/>
+		</entity>
+
+		<entity name="AssetJson" query="select x.AssetId, (select j.[Json] as AssetJson from AssetJson j where j.AssetId = x.AssetId for json path) as Result from (select distinct AssetId from AssetJson) x"
+				cacheImpl="SortedMapBackedCache" cacheKey="AssetId" cacheLookup="Asset.Id">
+			<field column="Result" name="AssetJson" />
+		</entity>
+
+		<entity name="AssetGallery" query="select AssetId, GalleryId from AssetGallery where AssetId between ${dataimporter.request.lo} and ${dataimporter.request.hi}"
+				cacheImpl="SortedMapBackedCache" cacheKey="AssetId" cacheLookup="Asset.Id">
+			<field column="GalleryId" name="Galleries"/>
+			<entity name="Gallery" query="select Id, Name, IsEnabled from Gallery where Id in (select GalleryId from AssetGallery where AssetId between ${dataimporter.request.lo} and ${dataimporter.request.hi})"
+					cacheImpl="SortedMapBackedCache" cacheKey="Id" cacheLookup="AssetGallery.GalleryId">
+				<field column="Id" name="GalleryId" />
+				<field column="Name" name="GalleryName" />
+				<field column="IsEnabled" name="GalleryIsEnabled" />
+				<entity name="MediaGallery" query="select mg.GalleryId, m.Id, m.SizesPaths, ISNULL(m.MediaUrl, '') MediaUrl, m.Description from MediaGallery mg inner join Media m on m.Id = mg.MediaId where mg.GalleryId in (select GalleryId from AssetGallery where AssetId between ${dataimporter.request.lo} and ${dataimporter.request.hi}) order by mg.GalleryId, mg.[Order], mg.MediaId"
+						cacheImpl="SortedMapBackedCache" cacheKey="GalleryId" cacheLookup="Gallery.Id">
+					<field column="Id" name="MediaGalleryId" />
+					<field column="SizesPaths" name="GalleryMediaSizesPaths" />
+					<field column="MediaUrl" name="GalleryMediaUrls" />
+					<field column="Description" name="GalleryDescription" />
+				</entity>
+			</entity>
+		</entity>
+
+		<entity name="AssetAuthor" query="select NewsId, AuthorId from NewsAuthor where NewsId between ${dataimporter.request.lo} and ${dataimporter.request.hi}"
+				cacheImpl="SortedMapBackedCache" cacheKey="NewsId" cacheLookup="Asset.Id">
+			<entity name="Author" query="select a.Id, a.FirstName + ' ' + a.LastName as Name, m.SizesPaths from Author a left join Media m on m.Id = a.MediaId"
+					cacheImpl="SortedMapBackedCache" cacheKey="Id" cacheLookup="AssetAuthor.AuthorId">
+				<field column="Id" name="AuthorId"/>
+				<field column="Name" name="AuthorName"/>
+				<field column="SizesPaths" name="AuthorMedia"/>
+			</entity>
+		</entity>
+	</entity>
+	</document>
+</dataConfig>

@@ -218,6 +218,19 @@
       <str name="config">db-data-config.xml</str>
     </lst>
   </requestHandler>
+  <!-- Full-import rapido (join + cache en vez de ~26 consultas por nota). Solo para
+       command=full-import; el delta-import sigue por /dataimport. Necesita heap >= 3g. -->
+  <requestHandler name="/dataimport-fast" class="org.apache.solr.handler.dataimport.DataImportHandler">
+    <lst name="defaults">
+      <str name="config">db-data-config-fast.xml</str>
+    </lst>
+  </requestHandler>
+  <!-- Full-import rapido POR RANGOS de Asset.Id (lo/hi): el cache usa una fraccion de la memoria. Ver db-data-config-fast-range.xml. -->
+  <requestHandler name="/dataimport-fast-range" class="org.apache.solr.handler.dataimport.DataImportHandler">
+    <lst name="defaults">
+      <str name="config">db-data-config-fast-range.xml</str>
+    </lst>
+  </requestHandler>
   <requestHandler name="/replication" class="solr.ReplicationHandler" >
     <lst name="master">
         <str name="replicateAfter">startup</str>
