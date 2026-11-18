@@ -6,6 +6,8 @@ namespace Rino.Dtos.Components
     /// <summary>Componente "Hoy en Costa Rica" (tipo 12). Ver ComponentInstanceTodayInCostaRicaJson.</summary>
     public class ComponentTodayInCostaRicaDto : ComponentBaseDto
     {
+        public string ExchangeBuy { get; set; }
+        public string ExchangeSell { get; set; }
         public string RestrictionFirst { get; set; }
         public string RestrictionSecond { get; set; }
         public string FuelSuper { get; set; }
@@ -16,6 +18,8 @@ namespace Rino.Dtos.Components
         {
             var html = builder.Html;
 
+            html = html.ReplaceByPropertyName("component.ExchangeBuy", ExchangeBuy);
+            html = html.ReplaceByPropertyName("component.ExchangeSell", ExchangeSell);
             html = html.ReplaceByPropertyName("component.RestrictionFirst", RestrictionFirst);
             html = html.ReplaceByPropertyName("component.RestrictionSecond", RestrictionSecond);
             html = html.ReplaceByPropertyName("component.FuelSuper", FuelSuper);

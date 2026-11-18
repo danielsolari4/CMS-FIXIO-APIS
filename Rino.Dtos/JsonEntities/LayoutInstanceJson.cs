@@ -166,11 +166,14 @@ namespace Rino.Dtos.JsonEntities
     }
 
     /// <summary>
-    /// "Hoy en Costa Rica": el tipo de cambio y el clima los trae el sitio; acá solo se guardan los datos que carga el editor:
-    /// los dos dígitos de la restricción vehicular y, opcionalmente, los precios de los combustibles.
+    /// "Hoy en Costa Rica": el tipo de cambio, el clima y la restricción vehicular los calcula el sitio; acá se guardan los datos que
+    /// carga el editor, que siempre tienen prioridad sobre lo calculado: compra y venta del dólar, los dos dígitos de la restricción
+    /// vehicular y los precios de los combustibles. Lo que queda vacío lo resuelve el sitio (o no se muestra, en el caso de los combustibles).
     /// </summary>
     public class ComponentInstanceTodayInCostaRicaJson : ComponentInstanceBaseJson
     {
+        public string ExchangeBuy { get; set; }
+        public string ExchangeSell { get; set; }
         public string RestrictionFirst { get; set; }
         public string RestrictionSecond { get; set; }
         public string FuelSuper { get; set; }
