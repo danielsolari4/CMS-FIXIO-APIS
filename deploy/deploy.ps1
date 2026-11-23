@@ -133,7 +133,7 @@ try {
         "tar -xzf $base.tar.gz && docker load -i $base.tar"
     }
     $upSvc   = $Services -join ' '
-    $remoteCmd = "cd $DropletDir && " + ($loadCmds -join ' && ') + " && docker compose up -d --force-recreate $upSvc && docker image prune -f"
+    $remoteCmd = "cd $DropletDir && " + ($loadCmds -join ' && ') + " && docker compose up -d --force-recreate $upSvc && rm -f " + (($Services | ForEach-Object { "$($BaseMap[$_]).tar $($BaseMap[$_]).tar.gz" }) -join ' ') + " && docker image prune -af --filter until=168h && docker builder prune -af --filter until=168h"
     Invoke-Native 'Cargar imagenes + up en el droplet' @('ssh', $Remote, $remoteCmd)
 
     Invoke-Native 'Estado frontendapi' @('ssh', $Remote, 'docker ps --filter name=frontendapi')

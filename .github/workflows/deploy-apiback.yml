@@ -63,7 +63,7 @@ jobs:
       - name: Load image and recreate container
         run: |
           ssh -i ~/.ssh/deploy_key -p "${DEPLOY_PORT}" "${DEPLOY_USER}@${DEPLOY_HOST}" \
-            "cd ${DROPLET_DIR} && tar -xzf ${BASE_NAME}.tar.gz && docker load -i ${BASE_NAME}.tar && docker compose up -d --force-recreate ${SERVICE} && docker image prune -f"
+            "cd ${DROPLET_DIR} && tar -xzf ${BASE_NAME}.tar.gz && docker load -i ${BASE_NAME}.tar && docker compose up -d --force-recreate ${SERVICE} && rm -f ${BASE_NAME}.tar ${BASE_NAME}.tar.gz && docker image prune -af --filter until=168h && docker builder prune -af --filter until=168h"
 
       - name: Check container
         run: |
