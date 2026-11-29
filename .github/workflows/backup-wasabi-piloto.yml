@@ -1,0 +1,115 @@
+name: Piloto de respaldo SQL en Wasabi
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  piloto:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Generar y cifrar un respaldo ficticio
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y age
+
+          sql_password="Aa1!$(openssl rand -hex 24)"
+          echo "::add-mask::$sql_password"
+          docker run --detach --name sql-piloto \
+            -e ACCEPT_EULA=Y -e MSSQL_PID=Developer \
+            -e "MSSQL_SA_PASSWORD=$sql_password" \
+            mcr.microsoft.com/mssql/server:2022-latest >/dev/null
+
+          sql() {
+            docker exec -i -e SQLCMDPASSWORD="$sql_password" sql-piloto \
+              /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b "$@"
+          }
+
+          # Step-local password is needed again for the restore.
+          printf 'PILOT_SQL_PASSWORD=%s\n' "$sql_password" >> "$GITHUB_ENV"
+          deadline=$((SECONDS + 90))
+          until sql -l 2 -Q 'SELECT 1' >/dev/null 2>&1; do
+            if (( SECONDS >= deadline )); then
+              docker logs --tail 40 sql-piloto
+              exit 1
+            fi
+            sleep 2
+          done
+
+          sql <<'SQL'
+          CREATE DATABASE TeleticaPiloto;
+          GO
+          USE TeleticaPiloto;
+          CREATE TABLE dbo.BackupProbe (Id int PRIMARY KEY, Marker varchar(40) NOT NULL);
+          INSERT dbo.BackupProbe VALUES (1, 'TELETICA-PILOTO-WASABI');
+          GO
+          USE master;
+          BACKUP DATABASE TeleticaPiloto
+            TO DISK = '/var/opt/mssql/data/piloto.bak'
+            WITH COPY_ONLY, COMPRESSION, CHECKSUM;
+          GO
+          SQL
+
+          work_dir="$(mktemp -d "$RUNNER_TEMP/wasabi-piloto.XXXXXX")"
+          printf 'PILOT_DIR=%s\n' "$work_dir" >> "$GITHUB_ENV"
+          docker cp sql-piloto:/var/opt/mssql/data/piloto.bak "$work_dir/piloto.bak"
+          sha256sum "$work_dir/piloto.bak" | cut -d ' ' -f 1 > "$work_dir/original.sha256"
+          age-keygen -o "$work_dir/identity.age"
+          age -r "$(age-keygen -y "$work_dir/identity.age")" \
+            -o "$work_dir/piloto.bak.age" "$work_dir/piloto.bak"
+
+      - name: Subir y descargar la copia cifrada desde Wasabi
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.WASABI_PILOT_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.WASABI_PILOT_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: us-east-1
+          AWS_ENDPOINT_URL_S3: https://s3.us-east-1.wasabisys.com
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+        run: |
+          : "${AWS_ACCESS_KEY_ID:?Falta el secret WASABI_PILOT_ACCESS_KEY_ID}"
+          : "${AWS_SECRET_ACCESS_KEY:?Falta el secret WASABI_PILOT_SECRET_ACCESS_KEY}"
+          bucket=backupteletica1
+          key="piloto/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.bak.age"
+          encrypted="$PILOT_DIR/piloto.bak.age"
+          md5="$(openssl dgst -md5 -binary "$encrypted" | openssl base64 -A)"
+
+          aws s3api put-object --bucket "$bucket" --key "$key" \
+            --body "$encrypted" --content-md5 "$md5" >/dev/null
+          aws s3api get-object --bucket "$bucket" --key "$key" \
+            "$PILOT_DIR/descargado.bak.age" >/dev/null
+          printf 'Copia cifrada recuperada: s3://%s/%s\n' "$bucket" "$key"
+
+      - name: Restaurar la copia descargada y comprobar la fila ficticia
+        run: |
+          age -d -i "$PILOT_DIR/identity.age" \
+            -o "$PILOT_DIR/descargado.bak" "$PILOT_DIR/descargado.bak.age"
+          printf '%s  %s\n' "$(cat "$PILOT_DIR/original.sha256")" "$PILOT_DIR/descargado.bak" \
+            | sha256sum --check
+
+          # docker cp writes the file as root inside the container.
+          chmod 644 "$PILOT_DIR/descargado.bak"
+          docker cp "$PILOT_DIR/descargado.bak" sql-piloto:/var/opt/mssql/data/descargado.bak
+          docker exec -i -e SQLCMDPASSWORD="$PILOT_SQL_PASSWORD" sql-piloto \
+            /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b <<'SQL'
+          RESTORE VERIFYONLY FROM DISK = '/var/opt/mssql/data/descargado.bak' WITH CHECKSUM;
+          GO
+          RESTORE DATABASE TeleticaPilotoRestaurada
+            FROM DISK = '/var/opt/mssql/data/descargado.bak'
+            WITH CHECKSUM,
+              MOVE 'TeleticaPiloto' TO '/var/opt/mssql/data/TeleticaPilotoRestaurada.mdf',
+              MOVE 'TeleticaPiloto_log' TO '/var/opt/mssql/data/TeleticaPilotoRestaurada_log.ldf';
+          GO
+          IF NOT EXISTS (
+            SELECT 1 FROM TeleticaPilotoRestaurada.dbo.BackupProbe
+            WHERE Id = 1 AND Marker = 'TELETICA-PILOTO-WASABI'
+          ) THROW 50000, 'Falta la fila ficticia en la base restaurada.', 1;
+          SELECT Id, Marker FROM TeleticaPilotoRestaurada.dbo.BackupProbe;
+          GO
+          SQL
