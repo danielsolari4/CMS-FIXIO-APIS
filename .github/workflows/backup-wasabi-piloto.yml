@@ -2,8 +2,15 @@ name: Piloto de respaldo SQL en Wasabi
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '15 3 * * *'
+      timezone: 'America/Costa_Rica'
 
 permissions: {}
+
+concurrency:
+  group: backup-wasabi-piloto
+  cancel-in-progress: false
 
 jobs:
   piloto:
@@ -14,55 +21,30 @@ jobs:
         shell: bash
 
     steps:
-      - name: Generar y cifrar un respaldo ficticio
+      - name: Obtener y cifrar el respaldo ficticio del droplet
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
         run: |
           sudo apt-get update
           sudo apt-get install -y age
 
-          sql_password="Aa1!$(openssl rand -hex 24)"
-          echo "::add-mask::$sql_password"
-          docker run --detach --name sql-piloto \
-            -e ACCEPT_EULA=Y -e MSSQL_PID=Developer \
-            -e "MSSQL_SA_PASSWORD=$sql_password" \
-            mcr.microsoft.com/mssql/server:2022-latest >/dev/null
-
-          sql() {
-            docker exec -i -e SQLCMDPASSWORD="$sql_password" sql-piloto \
-              /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b "$@"
-          }
-
-          # Step-local password is needed again for the restore.
-          printf 'PILOT_SQL_PASSWORD=%s\n' "$sql_password" >> "$GITHUB_ENV"
-          deadline=$((SECONDS + 90))
-          until sql -l 2 -Q 'SELECT 1' >/dev/null 2>&1; do
-            if (( SECONDS >= deadline )); then
-              docker logs --tail 40 sql-piloto
-              exit 1
-            fi
-            sleep 2
-          done
-
-          sql <<'SQL'
-          CREATE DATABASE TeleticaPiloto;
-          GO
-          USE TeleticaPiloto;
-          CREATE TABLE dbo.BackupProbe (Id int PRIMARY KEY, Marker varchar(40) NOT NULL);
-          INSERT dbo.BackupProbe VALUES (1, 'TELETICA-PILOTO-WASABI');
-          GO
-          USE master;
-          BACKUP DATABASE TeleticaPiloto
-            TO DISK = '/var/opt/mssql/data/piloto.bak'
-            WITH COPY_ONLY, COMPRESSION, CHECKSUM;
-          GO
-          SQL
-
+          : "${SSH_PRIVATE_KEY:?Falta el secret DEPLOY_SSH_KEY}"
           work_dir="$(mktemp -d "$RUNNER_TEMP/wasabi-piloto.XXXXXX")"
           printf 'PILOT_DIR=%s\n' "$work_dir" >> "$GITHUB_ENV"
-          docker cp sql-piloto:/var/opt/mssql/data/piloto.bak "$work_dir/piloto.bak"
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$work_dir/ssh_key"
+          chmod 600 "$work_dir/ssh_key"
+          trap 'rm -f -- "$work_dir/ssh_key"' EXIT
+          printf '%s\n' '159.223.183.214 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFZFAC4TacTlCwUa9913qOFLke3BCDdIO/EGbqsFI/qJ' > "$work_dir/known_hosts"
+          ssh -T -o BatchMode=yes -o ConnectTimeout=10 -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$work_dir/known_hosts" \
+            -i "$work_dir/ssh_key" root@159.223.183.214 \
+            /usr/local/sbin/backup-wasabi-piloto > "$work_dir/piloto.bak"
+
           sha256sum "$work_dir/piloto.bak" | cut -d ' ' -f 1 > "$work_dir/original.sha256"
           age-keygen -o "$work_dir/identity.age"
           age -r "$(age-keygen -y "$work_dir/identity.age")" \
             -o "$work_dir/piloto.bak.age" "$work_dir/piloto.bak"
+          rm -- "$work_dir/piloto.bak"
 
       - name: Subir y descargar la copia cifrada desde Wasabi
         env:
@@ -93,11 +75,31 @@ jobs:
           printf '%s  %s\n' "$(cat "$PILOT_DIR/original.sha256")" "$PILOT_DIR/descargado.bak" \
             | sha256sum --check
 
+          sql_password="Aa1!$(openssl rand -hex 24)"
+          echo "::add-mask::$sql_password"
+          docker run --detach --name sql-piloto \
+            -e ACCEPT_EULA=Y -e MSSQL_PID=Developer \
+            -e "MSSQL_SA_PASSWORD=$sql_password" \
+            mcr.microsoft.com/mssql/server:2022-latest >/dev/null
+
+          sql() {
+            docker exec -i -e SQLCMDPASSWORD="$sql_password" sql-piloto \
+              /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b "$@"
+          }
+
+          deadline=$((SECONDS + 90))
+          until sql -l 2 -Q 'SELECT 1' >/dev/null 2>&1; do
+            if (( SECONDS >= deadline )); then
+              docker logs --tail 40 sql-piloto
+              exit 1
+            fi
+            sleep 2
+          done
+
           # docker cp writes the file as root inside the container.
           chmod 644 "$PILOT_DIR/descargado.bak"
           docker cp "$PILOT_DIR/descargado.bak" sql-piloto:/var/opt/mssql/data/descargado.bak
-          docker exec -i -e SQLCMDPASSWORD="$PILOT_SQL_PASSWORD" sql-piloto \
-            /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b <<'SQL'
+          sql <<'SQL'
           RESTORE VERIFYONLY FROM DISK = '/var/opt/mssql/data/descargado.bak' WITH CHECKSUM;
           GO
           RESTORE DATABASE TeleticaPilotoRestaurada
