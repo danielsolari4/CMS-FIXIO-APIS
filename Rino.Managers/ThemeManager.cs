@@ -24,11 +24,13 @@ namespace Rino.Managers
     {
         private readonly IThemeRepository _repository;
         private readonly AppSettings _appSettings;
+        private readonly ICacheInvalidationManager _cacheInvalidation;
 
-        public ThemeManager(IThemeRepository repository, AppSettings appSettings)
+        public ThemeManager(IThemeRepository repository, AppSettings appSettings, ICacheInvalidationManager cacheInvalidation)
         {
             _repository = repository;
             _appSettings = appSettings;
+            _cacheInvalidation = cacheInvalidation;
 
             var mapperConfig = new AutoMapper.MapperConfiguration(cfg =>
             {
@@ -61,7 +63,18 @@ namespace Rino.Managers
                 });
             }
 
+            await ReindexAndInvalidate();
+
             return entity;
+        }
+
+        // El front lee el tema del setting "Theme" de Solr (core SettingsCore), que se arma desde la
+        // tabla Theme en db-data-config.xml. Hay que reimportar el core completo: el delta de
+        // SettingsCore solo mira Settings.CacheSolr y no detectaría el cambio de Theme.
+        private async Task ReindexAndInvalidate()
+        {
+            await SolrHelper.DataImportAndWait(SolrCore.SETTINGSCORE, _appSettings.Solr, true);
+            _cacheInvalidation.InvalidatePaths(new[] { "/api/site/theme" }, "theme:save");
         }
 
         public Task<int> Count()
@@ -73,7 +86,7 @@ namespace Rino.Managers
         {
             var dtoToDelete = await _repository.GetById(entity.Id);
             await _repository.Delete(dtoToDelete);
-            await SolrHelper.DataImport(SolrCore.THEME, _appSettings.Solr);
+            await ReindexAndInvalidate();
         }
 
         public async Task<ICollection<ThemeDto>> GetAll()
@@ -131,7 +144,7 @@ namespace Rino.Managers
                 throw new ItemNotFoundException("Theme");
 
             await _repository.Update(theme);
-            await SolrHelper.DataImport(SolrCore.THEME, _appSettings.Solr);
+            await ReindexAndInvalidate();
         }
     }
 }
