@@ -81,12 +81,6 @@ namespace Rino.FrontendApi.Controllers
             return await TryJsonResultAsync(async () => Ok(await SolrHelper.ExecuteQuery(SolrCore.MEDIA, HttpUtility.UrlDecode(Request.QueryString.ToString()), _appSettings.Solr)));
         }
 
-        [HttpGet, Route("GetArchiveYear")]
-        public async Task<IActionResult> GetArchiveYear()
-        {
-            return await TryJsonResultAsync(async () => Ok(new { year = _appSettings.Content.ArchiveYear }));
-        }
-
         private static readonly string[] dmValidAuthorities = { "dailymotion.com", "www.dailymotion.com", "dai.ly", "www.dai.ly" };
         private static readonly string[] ytValidAuthorities = { "youtube.com", "www.youtube.com", "youtu.be", "www.youtu.be" };
         private static readonly string[] ktValidAuthorities = { "kaltura.com", "www.kaltura.com" };

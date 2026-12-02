@@ -108,7 +108,6 @@ namespace Rino.Dtos.Configuration
     {
         public string ImageUrl { get; set; }
         public string FrontendUrl { get; set; }
-        public string ArchiveYear { get; set; }
         public string AdminUrl { get; set; }
         public string ApiBackendUrl { get; set; }
         public string TimeZone { get; set; }
