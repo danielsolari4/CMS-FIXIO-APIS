@@ -2,9 +2,6 @@ name: Piloto de respaldo SQL en Wasabi
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '15 3 * * *'
-      timezone: 'America/Costa_Rica'
 
 permissions: {}
 
