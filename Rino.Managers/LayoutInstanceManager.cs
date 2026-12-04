@@ -288,13 +288,54 @@ namespace Rino.Managers
             }
         }
 
+        // Una sola sincronización completa a la vez en este proceso. El timer de Startup la dispara al arrancar y cada
+        // syncLayout.timeInMinutes; si se cruza con una regeneración force, las dos escriben las mismas filas de
+        // LayoutInstance y se bloquean (timeouts de 30 s por nodo en el ensayo del 2026-12-03).
+        private static readonly System.Threading.SemaphoreSlim FullSyncGate = new System.Threading.SemaphoreSlim(1, 1);
+
         public async Task SyncAllLayoutInstances(int? nodeId = null, bool force = false)
+        {
+            if (nodeId == null)
+            {
+                // La periódica se saltea si hay otra corriendo (vuelve a pasar en unos minutos); force espera su turno.
+                if (force)
+                    await FullSyncGate.WaitAsync();
+                else if (!await FullSyncGate.WaitAsync(0))
+                {
+                    Console.WriteLine("[layout-sync] ya hay una sincronización completa en curso: se omite esta");
+                    return;
+                }
+
+                try
+                {
+                    await SyncAllLayoutInstancesUnlocked(force);
+                }
+                finally
+                {
+                    FullSyncGate.Release();
+                }
+                return;
+            }
+
+            await SyncAllLayoutInstancesUnlocked(force, nodeId);
+        }
+
+        private async Task SyncAllLayoutInstancesUnlocked(bool force, int? nodeId = null)
         {
             if (nodeId == null)
             {
                 var res = await _repository.Get(h => DateTime.UtcNow >= h.PublicationDate);
                 var nodesIds = res.Select(x => x.NodeId).Distinct().ToList();
                 var nodes = _repositoryNode.Get(x => nodesIds.Contains(x.Id) && x.IsDiagrammable && !x.IsDeleted).Result.ToList();
+
+                // force (regeneración completa, p.ej. tras restaurar la base): modo masivo, sin las esperas por nodo.
+                if (force)
+                {
+                    await RegenerateAllLayoutInstancesBulk(res, nodes);
+                    await SolrHelper.DataImport(SolrCore.LAYOUTINSTANCE, _appSettings.Solr);
+                    return;
+                }
+
                 foreach (var it in nodes)
                 {
                     try
@@ -428,6 +469,121 @@ namespace Rino.Managers
 
         }
 
+        /// <summary>
+        /// Regeneración completa de LayoutInstanceByNode (InternalSyncSolrByNode?force=true), pensada para después de
+        /// restaurar la base o vaciar Solr. Elige el layout vigente de cada nodo igual que el modo normal, pero:
+        /// - arma todos los documentos primero y los escribe en Solr en tandas (un commit por tanda, no dos por nodo);
+        /// - no espera 1 s por nodo ni consulta Solr para confirmar cada documento (el commit ya es síncrono);
+        /// - invalida la caché del front al final, nodo por nodo; si el front no responde (p.ej. todavía no está
+        ///   levantado, como en un corte), deja de intentar: un front que arranca no tiene nada que invalidar.
+        /// Escribe los tiempos de cada fase en la consola (docker logs).
+        /// </summary>
+        private async Task RegenerateAllLayoutInstancesBulk(IQueryable<LayoutInstance> published, List<Node> nodes)
+        {
+            const int batchSize = 20;
+            var total = System.Diagnostics.Stopwatch.StartNew();
+            var phase = System.Diagnostics.Stopwatch.StartNew();
+            var pending = new List<(LayoutInstance Entity, object Doc)>();
+            var failed = 0;
+            long selectMs = 0, buildMs = 0;
+
+            foreach (var it in nodes)
+            {
+                var step = System.Diagnostics.Stopwatch.StartNew();
+                var stage = "elegir";
+                try
+                {
+                    // Se ordena leyendo solo el Id: hay nodos con decenas de miles de layouts y la columna Structure pesa GB.
+                    var selectedId = published.Where(h => h.NodeId == it.Id && DateTime.UtcNow >= h.PublicationDate)
+                        .OrderByDescending(c => c.PublicationDate.Year)
+                        .ThenByDescending(c => c.PublicationDate.Month)
+                        .ThenByDescending(c => c.PublicationDate.Day)
+                        .ThenByDescending(c => c.PublicationDate.Hour)
+                        .ThenByDescending(c => c.PublicationDate.Minute)
+                        .ThenByDescending(c => c.PublicationDate.Second)
+                        .ThenByDescending(x => x.Id)
+                        .Select(x => x.Id)
+                        .FirstOrDefault();
+                    if (selectedId == 0) continue;
+                    var selected = await _repository.GetById(selectedId);
+                    if (selected == null) continue;
+
+                    stage = "apagar";
+
+                    // Mismo efecto que el modo normal: se apagan los últimos 10 layouts del nodo y queda encendido el elegido.
+                    var previous = published.Where(x => x.NodeId == it.Id).OrderByDescending(s => s.Id).Take(10).ToList();
+                    foreach (var layoutInstanceOld in previous)
+                    {
+                        layoutInstanceOld.IsEnabled = false;
+                        layoutInstanceOld.CacheSolr = false;
+                        await _repository.Update(layoutInstanceOld);
+                    }
+                    var selectElapsed = step.ElapsedMilliseconds;
+                    selectMs += selectElapsed;
+
+                    stage = "armar documento";
+                    step.Restart();
+                    object doc = await GenerateLayoutInstsanceSolrAsync(selected);
+                    buildMs += step.ElapsedMilliseconds;
+                    pending.Add((selected, doc));
+
+                    if (selectElapsed + step.ElapsedMilliseconds > 5000)
+                        Console.WriteLine($"[layout-bulk] nodo {it.Id} lento: elegir+apagar={selectElapsed}ms armar={step.ElapsedMilliseconds}ms");
+                }
+                catch (Exception ex)
+                {
+                    failed++;
+                    Console.WriteLine($"[layout-bulk] nodo {it.Id} falló en '{stage}' tras {step.ElapsedMilliseconds}ms: {ex.Message}");
+                }
+            }
+            var prepareMs = phase.ElapsedMilliseconds;
+
+            phase.Restart();
+            var written = new List<LayoutInstance>();
+            foreach (var batch in pending.Select((p, i) => (p, i)).GroupBy(x => x.i / batchSize, x => x.p))
+            {
+                var items = batch.ToList();
+                var nodeIds = string.Join(" OR ", items.Select(x => x.Entity.NodeId).Distinct());
+                await SolrHelper.DeleteDocumentByQuery(SolrCore.LAYOUTINSTANCEBYNODE, $"NodeId:({nodeIds})", _appSettings.Solr);
+
+                if (await SolrHelper.AddLayoutInstanceByNode(SolrCore.LAYOUTINSTANCEBYNODE, items.Select(x => x.Doc).ToList(), _appSettings.Solr))
+                    written.AddRange(items.Select(x => x.Entity));
+                else
+                {
+                    failed += items.Count;
+                    Console.WriteLine($"[layout-bulk] Solr rechazó la tanda de nodos {nodeIds}");
+                }
+            }
+            var solrMs = phase.ElapsedMilliseconds;
+
+            phase.Restart();
+            foreach (var entity in written)
+            {
+                entity.IsEnabled = true;
+                entity.CacheSolr = false;
+                await _repository.Update(entity);
+            }
+            var enableMs = phase.ElapsedMilliseconds;
+
+            phase.Restart();
+            var invalidated = 0;
+            foreach (var entity in written)
+            {
+                var result = await _cacheInvalidation.InvalidateLayoutNow(entity.NodeId, $"layout:{entity.NodeId} bulk:{entity.Id}");
+                if (result?.Instances != null && result.Instances.Count > 0 && result.Instances.All(x => !x.Success))
+                {
+                    Console.WriteLine($"[layout-bulk] el front no respondió ({result.Instances[0].Error}); se omite la invalidación del resto");
+                    break;
+                }
+                invalidated++;
+            }
+            var invalidateMs = phase.ElapsedMilliseconds;
+
+            Console.WriteLine($"[layout-bulk] nodos={nodes.Count} escritos={written.Count} fallidos={failed} invalidados={invalidated} | " +
+                              $"preparar={prepareMs}ms (elegir+apagar={selectMs}ms, armar documentos={buildMs}ms) solr={solrMs}ms " +
+                              $"encender={enableMs}ms invalidar={invalidateMs}ms total={total.ElapsedMilliseconds}ms");
+        }
+
         private async Task WaitForLayoutInstanceByNode(int nodeId, int layoutInstanceId)
         {
             var deadline = DateTime.UtcNow.AddSeconds(5);
@@ -488,8 +644,8 @@ namespace Rino.Managers
 
                 if (page.AssetMedia.Any())
                 {
-                    var assetMedia = page.AssetMedia.FirstOrDefault(m => m.Featured && m.Media.SizesPaths != null) ??
-                                     page.AssetMedia.FirstOrDefault(m => m.Media.SizesPaths != null);
+                    var assetMedia = page.AssetMedia.FirstOrDefault(m => m.Featured && m.Media?.SizesPaths != null) ??
+                                     page.AssetMedia.FirstOrDefault(m => m.Media?.SizesPaths != null);
 
                     if (assetMedia != null)
                     {

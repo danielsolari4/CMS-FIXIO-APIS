@@ -140,6 +140,9 @@ namespace Rino.Managers
             {
                 foreach (var media in gallery.MediaGalleries)
                 {
+                    // La relación puede apuntar a una foto que no existe (p.ej. un bacpac exportado con la base en uso).
+                    if (media.Media == null) continue;
+
                     var mediaDto = _Mapper.Map<MediaDto>(media.Media);
 
                     if (media.Order.HasValue)

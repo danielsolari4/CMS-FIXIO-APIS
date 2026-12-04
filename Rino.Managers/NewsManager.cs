@@ -569,6 +569,9 @@ namespace Rino.Managers
             {
                 foreach (var assetMedia in news.AssetMedia)
                 {
+                    // La relación puede apuntar a una foto que no existe (p.ej. un bacpac exportado con la base en uso).
+                    if (assetMedia.Media == null) continue;
+
                     var assetMediaDto = new AssetMediaDto
                     {
                         Featured = assetMedia.Featured,
@@ -602,6 +605,9 @@ namespace Rino.Managers
                     {
                         foreach (var media in gallery.Gallery.MediaGalleries)
                         {
+                            // La relación puede apuntar a una foto que no existe (p.ej. un bacpac exportado con la base en uso).
+                            if (media.Media == null) continue;
+
                             var mediaDto = _Mapper.Map<MediaDto>(media.Media);
 
                             if (!string.IsNullOrWhiteSpace(media.Media.SizesPaths))
