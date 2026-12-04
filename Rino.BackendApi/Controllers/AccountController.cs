@@ -654,6 +654,8 @@ namespace Rino.BackendApi.Controllers
                         return BadRequest(ModelState);
                     }
 
+                    await using var transaction = await _dbContext.Database.BeginTransactionAsync();
+
                     user.IsDeleted = false;
                     user.IsEnabled = false;
                     user.CacheSolr = false;
@@ -662,18 +664,27 @@ namespace Rino.BackendApi.Controllers
 
                     user.Discriminator = UserDiscriminator.Backend;
 
-                    await _userManager.UpdateAsync(user);
+                    var updateResult = await _userManager.UpdateAsync(user);
+                    if (!updateResult.Succeeded)
+                        return GetErrorResult(updateResult);
 
                     var currentRoles = await _userManager.GetRolesAsync(user);
                     var rolesToRemove = currentRoles.Except(model.Roles).ToArray();
                     if (rolesToRemove.Any())
-                        await _userManager.RemoveFromRolesAsync(user, rolesToRemove);
+                    {
+                        var removeResult = await _userManager.RemoveFromRolesAsync(user, rolesToRemove);
+                        if (!removeResult.Succeeded)
+                            return GetErrorResult(removeResult);
+                    }
 
                     var rolesToAdd = model.Roles.Except(currentRoles).ToArray();
                     if (rolesToAdd.Any())
-                        await _userManager.AddToRolesAsync(user, rolesToAdd);
+                    {
+                        var addResult = await _userManager.AddToRolesAsync(user, rolesToAdd);
+                        if (!addResult.Succeeded)
+                            return GetErrorResult(addResult);
+                    }
 
-                    await SolrHelper.DataImport(SolrCore.USER, _appSettings.Solr);
                     var token = await _userManager.GenerateUserTokenAsync(user, "Invitation", "EmailConfirmation");
 
                     var parameters = new Dictionary<string, string>();
@@ -687,10 +698,12 @@ namespace Rino.BackendApi.Controllers
 
                     if (!emailResult)
                     {
-                        await _userManager.DeleteAsync(user);
                         ModelState.AddModelError("Email", "USEX_011");
                         return BadRequest(ModelState);
                     }
+
+                    await transaction.CommitAsync();
+                    await SolrHelper.DataImport(SolrCore.USER, _appSettings.Solr);
                 }
                 else
                 {

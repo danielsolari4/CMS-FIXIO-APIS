@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Identity;
 using Rino.Dtos;
 using Rino.Dtos.Mapping;
 using Rino.Managers.Core;
@@ -21,11 +22,13 @@ namespace Rino.Managers
     {
         private readonly IRoleRepository _roleRepository;
         private readonly IActionRepository _actionRepository;
+        private readonly ILookupNormalizer _lookupNormalizer;
 
-        public RoleManager(IRoleRepository roleRepository, IActionRepository actionRepository)
+        public RoleManager(IRoleRepository roleRepository, IActionRepository actionRepository, ILookupNormalizer lookupNormalizer)
         {
             _roleRepository = roleRepository;
             _actionRepository = actionRepository;
+            _lookupNormalizer = lookupNormalizer;
         }
 
         private async Task<Role> MapFromDto(RoleDto roleDto, Role role = null)
@@ -42,11 +45,13 @@ namespace Rino.Managers
                     ret.RoleActions.Add(new RoleAction(){ActionId = a.Id});
                 }
                 ret.Name = roleDto.Name;
+                ret.NormalizedName = _lookupNormalizer.NormalizeName(ret.Name);
                 return ret;
             }
             else
             {
                 ret = new Role { Id = role.Id, Name = role.Name, RoleActions = new List<RoleAction>() };
+                ret.NormalizedName = _lookupNormalizer.NormalizeName(ret.Name);
                 if (roleDto.Actions != null)
                 {
                     foreach (var act in roleDto.Actions)
