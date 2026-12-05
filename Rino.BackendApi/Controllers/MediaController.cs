@@ -21,9 +21,11 @@ using Rino.Dtos;
 using Rino.Dtos.Configuration;
 using Rino.Managers;
 using Rino.Utils.Backload;
+using Rino.Utils.Cache;
 using Rino.Utils.Configuration;
 using Rino.Utils.Exception;
 using Rino.Utils.Helpers;
+using Rino.Utils.Logging;
 using Rino.Utils.Solr;
 using SixLabors.ImageSharp;
 //using SixLabors.ImageSharp.Drawing;
@@ -220,6 +222,7 @@ namespace Rino.BackendApi.Controllers
                                 throw new Exception(uploadResult.Message ?? "AmazonS3 upload failed.");
 
                             await _manager.Update(media);
+                            await PurgeCroppedImageAsync(replacementPath, model.MediaId);
                             return Ok();
                         }
 
@@ -242,6 +245,7 @@ namespace Rino.BackendApi.Controllers
 
                            
                             await _manager.Update(media);
+                            await PurgeCroppedImageAsync(replacementPath, model.MediaId);
 
                             return Ok();
                         }
@@ -265,6 +269,7 @@ namespace Rino.BackendApi.Controllers
                                 }
 
                                 await _manager.Update(media);
+                                await PurgeCroppedImageAsync(replacementPath, model.MediaId);
                                 return Ok("Unable to find the specified file.");
                             }
                             catch (Exception ex)
@@ -278,6 +283,36 @@ namespace Rino.BackendApi.Controllers
 
                     throw new ArgumentNullException("file");
                 });
+        }
+
+        /// <summary>
+        /// El recorte pisa el archivo con la misma URL: hay que purgar la original en Cloudflare, las variantes en el disco del
+        /// front y las variantes /_next/image (ver FrontendCacheClient.InvalidateImages). Si falla, el recorte igual queda guardado:
+        /// solo se registra, y el sitio puede mostrar el recorte anterior hasta que venzan las cachés.
+        /// </summary>
+        private async Task PurgeCroppedImageAsync(string replacementPath, int mediaId)
+        {
+            try
+            {
+                // Misma ruta que la clave de R2 (AmazonS3Manager): sin la carpeta local y con "/" (Files/Sizes/...).
+                var key = (replacementPath ?? string.Empty).Replace("\\", "/").TrimStart('/');
+                var folder = _appSettings.Media?.Sizes?.FolderPath?.Replace("\\", "/").Trim('/');
+                if (!string.IsNullOrWhiteSpace(folder) && key.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase))
+                    key = key.Substring(folder.Length + 1);
+
+                var result = await FrontendCacheClient.InvalidateImages(new[] { key }, _appSettings, $"media:{mediaId}:crop");
+
+                if (result.Success)
+                    CMSLogger.Info($"[image-cache] media {mediaId} {key}: purgada en {result.ElapsedMs} ms");
+                else if (result.Instances.Count > 0)
+                    CMSLogger.Error($"[image-cache] media {mediaId} {key}: {string.Join(" | ", result.Instances.Where(x => !x.Success).Select(x => $"{x.Url} {x.StatusCode} {x.Error}"))}");
+                else
+                    CMSLogger.Warn($"[image-cache] media {mediaId} {key}: sin purgar ({result.Mode})");
+            }
+            catch (Exception ex)
+            {
+                CMSLogger.Error($"[image-cache] media {mediaId} {replacementPath}: {ex.Message}");
+            }
         }
 
         private static readonly string[] dmValidAuthorities = { "dailymotion.com", "www.dailymotion.com", "dai.ly", "www.dai.ly" };

@@ -45,6 +45,21 @@ namespace Rino.Dtos.Configuration
         public int? MaxAttempts { get; set; }
         public string SecretCacheKey { get; set; }
         public CacheInvalidationQueue Queue { get; set; }
+        /// <summary>Purga de imágenes que se pisan con la misma URL (recorte en el admin).</summary>
+        public CacheInvalidationImages Images { get; set; }
+    }
+
+    public class CacheInvalidationImages
+    {
+        /// <summary>false para no avisar al front después de un recorte. Por defecto true.</summary>
+        public bool? Enabled { get; set; }
+        /// <summary>
+        /// Purgar Cloudflare (zona de las imágenes y zona del sitio). Por defecto true, aparte de Cdn.Enabled:
+        /// así se puede purgar imágenes en un entorno que todavía no purga páginas.
+        /// </summary>
+        public bool? PurgeCdn { get; set; }
+        /// <summary>Por defecto /api/ops/image-cache-refresh.</summary>
+        public string Endpoint { get; set; }
     }
 
     public class CacheInvalidationCdn

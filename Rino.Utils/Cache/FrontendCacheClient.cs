@@ -163,6 +163,80 @@ namespace Rino.Utils.Cache
             return result;
         }
 
+        /// <summary>
+        /// Purga una imagen que se pisó con la misma URL (recorte en el admin). Cada nodo borra sus variantes en disco y el
+        /// último además purga Cloudflare (la original en la zona de las imágenes y las variantes /_next/image por etiqueta),
+        /// cuando todos los nodos ya borraron: si se purgara antes, un nodo atrasado volvería a llenar el CDN con la vieja.
+        /// Las rutas van relativas al bucket (Files/Sizes/...). Requiere token: no hay endpoint legacy.
+        /// </summary>
+        public static async Task<CacheInvalidationResult> InvalidateImages(IEnumerable<string> paths, AppSettings appSettings, string reason = null)
+        {
+            var result = new CacheInvalidationResult { Reason = reason, Mode = "Images" };
+            var settings = appSettings?.CacheInvalidation?.Images;
+
+            if (settings?.Enabled == false)
+            {
+                result.Mode = "Images(disabled)";
+                return result;
+            }
+
+            result.Paths = (paths ?? Enumerable.Empty<string>())
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Select(x => x.Trim().Replace("\\", "/").TrimStart('/'))
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            if (result.Paths.Count == 0)
+                return result;
+
+            var nodes = GetFrontendInstances(appSettings);
+            if (nodes.Count == 0)
+            {
+                CMSLogger.Error("[image-cache] no frontend url configured.");
+                return result;
+            }
+
+            var token = GetToken(appSettings);
+            if (string.IsNullOrWhiteSpace(token))
+            {
+                result.Mode = "Images(no-token)";
+                CMSLogger.Error("[image-cache] image invalidation requires CacheInvalidation.Token; there is no legacy endpoint.");
+                return result;
+            }
+
+            var endpointPath = string.IsNullOrWhiteSpace(settings?.Endpoint) ? "/api/ops/image-cache-refresh" : settings.Endpoint.Trim();
+            var purgeCdn = settings?.PurgeCdn ?? true;
+            var stopwatch = Stopwatch.StartNew();
+
+            for (var i = 0; i < nodes.Count; i++)
+            {
+                var payload = JsonConvert.SerializeObject(new
+                {
+                    paths = result.Paths,
+                    purgeCdn = purgeCdn && i == nodes.Count - 1,
+                    reason = reason ?? string.Empty
+                });
+                var url = nodes[i].TrimEnd('/') + endpointPath;
+
+                // Un 207 (alguna purga falló) no se reintenta: el front ya reintentó Cloudflare y repetir gastaría el límite de purgas.
+                var instance = await SendWithRetries(() =>
+                {
+                    var request = new HttpRequestMessage(HttpMethod.Post, url)
+                    {
+                        Content = new StringContent(payload, Encoding.UTF8, "application/json")
+                    };
+                    request.Headers.Add("Authorization", "Bearer " + token);
+                    return request;
+                }, nodes[i], appSettings, retryPartial: false);
+
+                instance.PurgedCdn = purgeCdn && i == nodes.Count - 1;
+                result.Instances.Add(instance);
+            }
+
+            stopwatch.Stop();
+            result.ElapsedMs = stopwatch.ElapsedMilliseconds;
+            return result;
+        }
+
         private static async Task<CacheInvalidationInstanceResult> PostBatch(
             string baseUrl,
             IList<string> paths,
@@ -266,7 +340,7 @@ namespace Rino.Utils.Cache
             return result;
         }
 
-        private static async Task<CacheInvalidationInstanceResult> SendWithRetries(Func<HttpRequestMessage> requestFactory, string baseUrl, AppSettings appSettings)
+        private static async Task<CacheInvalidationInstanceResult> SendWithRetries(Func<HttpRequestMessage> requestFactory, string baseUrl, AppSettings appSettings, bool retryPartial = true)
         {
             var result = new CacheInvalidationInstanceResult { Url = baseUrl };
             var maxAttempts = Math.Max(1, GetMaxAttempts(appSettings));
@@ -283,7 +357,7 @@ namespace Rino.Utils.Cache
                     result.Success = response.IsSuccessStatusCode && result.StatusCode != 207;
                     result.Error = result.Success ? null : await response.Content.ReadAsStringAsync();
 
-                    if (result.Success || !IsRetryable(result.StatusCode))
+                    if (result.Success || !IsRetryable(result.StatusCode) || (!retryPartial && result.StatusCode == 207))
                         return result;
                 }
                 catch (System.Exception ex)
