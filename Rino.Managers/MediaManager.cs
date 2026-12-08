@@ -153,6 +153,7 @@ namespace Rino.Managers
             }
             catch (Exception ex)
             {
+                Console.Error.WriteLine($"No se pudo guardar el media: {ex}");
                 return null;
             }
         }
@@ -368,7 +369,7 @@ namespace Rino.Managers
 
                     foreach (var sKeyword in keywords)
                     {
-                        var keyword = (await _keywordRepository.Get(k => k.Name.Equals(sKeyword) && k.IsEnabled)).SingleOrDefault();
+                        var keyword = (await _keywordRepository.Get(k => k.Name.Equals(sKeyword) && k.IsEnabled)).FirstOrDefault();
 
                         if (keyword == null)
                             keyword = new Keyword(sKeyword);
@@ -442,7 +443,7 @@ namespace Rino.Managers
                     media.SizesPaths = JsonConvert.SerializeObject(sizesPaths);
                 }
 
-                UpdateKeywords(mediaDto, media);
+                await UpdateKeywords(mediaDto, media);
                 await UpdateCategories(mediaDto, media);
                 await UpdateGalleries(mediaDto, media);
                 media.Metadata = mediaDto.Metadata;
@@ -454,14 +455,14 @@ namespace Rino.Managers
             return ret;
         }
 
-        private async void UpdateKeywords(MediaDto mediaDto, Media media)
+        private async Task UpdateKeywords(MediaDto mediaDto, Media media)
         {
             var keywords = !string.IsNullOrWhiteSpace(mediaDto.Keywords) ? mediaDto.Keywords.Split(',').Select(k => k.Trim().ToLower()) : new List<string>();
             media.Keywords = string.Empty;
 
             foreach (var sKeyword in keywords)
             {
-                var keyword = (await _keywordRepository.Get(k => k.Name.Equals(sKeyword) && k.IsEnabled)).SingleOrDefault();
+                var keyword = (await _keywordRepository.Get(k => k.Name.Equals(sKeyword) && k.IsEnabled)).FirstOrDefault();
 
                 if (keyword == null)
                     media.MediaKeywords.Add(new MediaKeyword() { Keyword = new Keyword(sKeyword) });

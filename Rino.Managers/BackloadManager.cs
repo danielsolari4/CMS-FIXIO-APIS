@@ -100,8 +100,10 @@ namespace Rino.Managers
                         return new FileUploadResult() { Error = true, Message = "An exception has occured. Try again please." };
                     }
 
+                    // Solo la subida por partes trae "nombre.ext.parte". En una subida normal ese segmento es el nombre
+                    // entero: se duplicaba y no entraba en Media.FileName (100).
                     var newFileName = string.Format("{0}{1}{2}", Math.Abs(Environment.TickCount),
-                        sessionChunk.FileName.GetChunckedFileExtension(),
+                        sessionChunk.IsChunkedUpload ? sessionChunk.FileName.GetChunckedFileExtension() : string.Empty,
                         Path.GetExtension(sessionChunk.FileName.Replace(" ", string.Empty)));
                     newFileName = title + "_" + newFileName;
                     sessionChunk.FileName = sessionChunk.IsChunkedUpload ?

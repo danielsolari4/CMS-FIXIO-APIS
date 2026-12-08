@@ -393,13 +393,14 @@ namespace Rino.BackendApi.Controllers
                     postParameters.Add("PublicationDate", mediaDto.PublicationDate);
                     postParameters.Add("MediaType", mediaDto.MediaType);
 
-                    foreach (var g in HttpContext.Request.Query.Where(g => g.Key.Contains("Gallery")))
+                    // El admin de React manda categorías y galerías en el cuerpo; antes solo se leían de la URL y se perdían.
+                    var fields = HttpContext.Request.HasFormContentType
+                        ? HttpContext.Request.Query.Concat(HttpContext.Request.Form)
+                        : HttpContext.Request.Query;
+
+                    foreach (var field in fields.Where(f => f.Key.Contains("Gallery") || f.Key.Contains("Category")))
                     {
-                        postParameters.Add(g.Key, g.Value);
-                    }
-                    foreach (var c in HttpContext.Request.Query.Where(c => c.Key.Contains("Category")))
-                    {
-                        postParameters.Add(c.Key, c.Value);
+                        postParameters[field.Key] = field.Value;
                     }
 
                     var imageUrl = string.Empty;
