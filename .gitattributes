@@ -1,0 +1,2 @@
+# El servidor es Linux: estos archivos no pueden salir con fin de linea de Windows.
+deploy/prod/*.sh text eol=lf
