@@ -136,12 +136,6 @@ namespace Rino.Managers
                 author.Author.CacheSolr = false;
             }
 
-            foreach (var relatedAsset in news.AssetAssetRelatedAssets)
-            {
-                relatedAsset.RelatedAsset.LastModificationDate = DateTime.UtcNow;
-                relatedAsset.RelatedAsset.CacheSolr = false;
-            }
-
             news.CacheSolr = false;
 
             news = (News)await _repository.Add(news);
@@ -167,12 +161,6 @@ namespace Rino.Managers
             {
                 author.Author.LastModificationDate = DateTime.UtcNow;
                 author.Author.CacheSolr = false;
-            }
-
-            foreach (var relatedAsset in news.AssetAssetRelatedAssets)
-            {
-                relatedAsset.RelatedAsset.LastModificationDate = DateTime.UtcNow;
-                relatedAsset.RelatedAsset.CacheSolr = false;
             }
 
             news.CacheSolr = false;
@@ -795,14 +783,16 @@ namespace Rino.Managers
                 if (newsDto.RelatedAssets != null && newsDto.RelatedAssets.Any())
                 {
                     newNews.AssetAssetRelatedAssets = new List<AssetAsset>();
-                    foreach (var relatedAssetDto in newsDto.RelatedAssets)
+                    foreach (var relatedAssetId in newsDto.RelatedAssets.Select(asset => asset.Id).Distinct())
                     {
-                        //var relatedAsset = await _repository.GetById(relatedAssetDto.Id);
+                        var relatedAsset = await _repository.GetById(relatedAssetId);
 
-                        //if (relatedAsset == null || relatedAsset.IsDeleted)
-                        //    throw new EntityException("related_asset");
+                        if (relatedAsset == null || relatedAsset.IsDeleted)
+                            throw new ModelException($"La noticia relacionada {relatedAssetId} no existe o está eliminada.");
 
-                        newNews.AssetAssetRelatedAssets.Add(new AssetAsset() { AssetId = relatedAssetDto.Id });
+                        relatedAsset.LastModificationDate = DateTime.UtcNow;
+                        relatedAsset.CacheSolr = false;
+                        newNews.AssetAssetRelatedAssets.Add(new AssetAsset { AssetId = relatedAsset.Id });
                     }
                 }
 
