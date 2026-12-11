@@ -22,6 +22,8 @@ namespace Rino.Dtos
 
         public MediaDto Media { get; set; }
 
+        public bool RemovePhoto { get; set; }
+
         public AuthorDto()
         {
             News = new List<NewsDto>();

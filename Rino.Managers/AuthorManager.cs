@@ -215,7 +215,11 @@ namespace Rino.Managers
             {
                 _Mapper.Map<AuthorDto, Author>(authorDto, author);
 
-                if (authorDto.Media != null && authorDto.Media.Id != author.MediaId)
+                if (authorDto.Media == null && authorDto.RemovePhoto)
+                {
+                    author.MediaId = null;
+                }
+                else if (authorDto.Media != null && authorDto.Media.Id != author.MediaId)
                 {
                     var media = await _mediaRepository.GetById(authorDto.Media.Id);
 
