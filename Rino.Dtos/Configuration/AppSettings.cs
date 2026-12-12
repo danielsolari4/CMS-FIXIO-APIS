@@ -25,6 +25,62 @@ namespace Rino.Dtos.Configuration
         public MobileApp MobileApp { get; set; }
         public SyncLayout SyncLayout { get; set; }
         public CacheInvalidation CacheInvalidation { get; set; }
+        public TrendsSettings Trends { get; set; }
+        public SearchConsoleSettings SearchConsole { get; set; }
+        public AnalyticsSettings Analytics { get; set; }
+    }
+
+    /// <summary>
+    /// Rendimiento en Google Discover (clics, impresiones y CTR por nota), leído de la API de Search Console con una
+    /// cuenta de servicio. Sin CredentialsPath o SiteUrl la función queda apagada y el admin oculta la tarjeta.
+    /// La llave JSON NO va en el repo: se guarda fuera y acá solo va su ruta (user-secrets en local,
+    /// variables appSettings__SearchConsole__* en el servidor).
+    /// </summary>
+    public class SearchConsoleSettings
+    {
+        /// <summary>Ruta del archivo JSON de la cuenta de servicio.</summary>
+        public string CredentialsPath { get; set; }
+        /// <summary>Propiedad tal como figura en Search Console: "https://www.teletica.com/" o "sc-domain:teletica.com".</summary>
+        public string SiteUrl { get; set; }
+        /// <summary>Período por defecto, en días.</summary>
+        public int Days { get; set; } = 7;
+        public int RowLimit { get; set; } = 100;
+        /// <summary>Search Console no cobra ni limita a este ritmo, pero los datos cambian poco: una hora alcanza.</summary>
+        public int CacheMinutes { get; set; } = 60;
+    }
+
+    /// <summary>
+    /// Lecturas en tiempo real de Google Analytics 4 ("Lo que se lee ahora"). Usa el mismo archivo de credenciales que Search Console
+    /// (SearchConsole:CredentialsPath), que tiene que haberse autorizado también con el permiso de lectura de Analytics.
+    /// Sin PropertyId la función queda apagada y el admin oculta la tarjeta.
+    /// </summary>
+    public class AnalyticsSettings
+    {
+        /// <summary>ID numérico de la propiedad GA4 (Administrar → Detalles de la propiedad), sin el prefijo "properties/".</summary>
+        public string PropertyId { get; set; }
+        /// <summary>La lectura cambia segundo a segundo, pero Google limita las consultas en tiempo real: con 30 segundos sobra.</summary>
+        public int CacheSeconds { get; set; } = 30;
+        /// <summary>Origen del tráfico y horas de lectura (períodos de días): los datos cambian despacio, 15 minutos alcanzan.</summary>
+        public int ReportCacheMinutes { get; set; } = 15;
+    }
+
+    /// <summary>
+    /// Tendencias de Google en el inicio del admin. Sin SerpApiKey se usa solo el RSS gratuito (10 tendencias).
+    /// La clave NO va en appsettings.json (se versiona): en local va en user-secrets (appSettings:Trends:SerpApiKey)
+    /// y en el servidor en la variable de entorno appSettings__Trends__SerpApiKey.
+    /// </summary>
+    public class TrendsSettings
+    {
+        public string SerpApiKey { get; set; }
+        /// <summary>Horas locales (hora de Costa Rica) en que se actualiza la lista completa. Una consulta por horario.</summary>
+        public string RefreshHours { get; set; } = "6,10,14,18,22";
+        /// <summary>Diferencia con UTC de esas horas. Costa Rica no tiene horario de verano: -6.</summary>
+        public int UtcOffsetHours { get; set; } = -6;
+        /// <summary>Tope de seguridad de consultas por día y por mes (el plan Free de SerpApi da 250 al mes).</summary>
+        public int DailyLimit { get; set; } = 6;
+        public int MonthlyLimit { get; set; } = 150;
+        /// <summary>Carpeta donde se guarda la última lista y los contadores, para que reiniciar no gaste consultas.</summary>
+        public string StoragePath { get; set; }
     }
 
     public class CacheInvalidation
