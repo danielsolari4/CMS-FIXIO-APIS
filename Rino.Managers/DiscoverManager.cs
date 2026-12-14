@@ -31,6 +31,9 @@ namespace Rino.Managers
 
         /// <summary>Evolución día a día de una página, de los últimos <paramref name="days"/> días (3 a 28, por defecto 14). La página tiene que ser del sitio configurado.</summary>
         Task<DiscoverDailyDto> GetPageDaily(string pageUrl, int? days, string source = null);
+
+        /// <summary>Clics desde Discover de cada nota, desde <paramref name="from"/> hasta hoy. No lanza ni cachea: lo hace quien arma el informe.</summary>
+        Task<NoteClicksDto> GetNoteClicks(DateTime from);
     }
 
     /// <summary>
@@ -167,6 +170,56 @@ namespace Rino.Managers
         private class DiscoverException : System.Exception
         {
             public DiscoverException(string message) : base(message) { }
+        }
+
+        // ------------------------------------------------------------------ clics por nota
+
+        private const int ClicksPage = 25000;
+        private const int ClicksMaxRows = 100000;
+
+        public async Task<NoteClicksDto> GetNoteClicks(DateTime from)
+        {
+            if (!Configured) return new NoteClicksDto { Status = "not_configured" };
+
+            var report = new NoteClicksDto { Status = "ok" };
+            try
+            {
+                var (_, end) = DateRange(DateTime.UtcNow, 1);
+                for (var start = 0; start < ClicksMaxRows; start += ClicksPage)
+                {
+                    var json = await Post(new JObject
+                    {
+                        ["startDate"] = from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                        ["endDate"] = end,
+                        ["dimensions"] = new JArray("page"),
+                        ["type"] = "discover",
+                        ["dataState"] = "all",
+                        ["rowLimit"] = ClicksPage,
+                        ["startRow"] = start,
+                    });
+                    if (AddClicks(report, json) < ClicksPage) break;
+                }
+                return report;
+            }
+            catch (System.Exception ex)
+            {
+                CMSLogger.Info("Search Console: " + ex.Message);
+                return new NoteClicksDto { Status = "error", Message = Friendly(ex) };
+            }
+        }
+
+        /// <summary>Suma los clics de las páginas que son notas y devuelve cuántas filas trajo la respuesta.</summary>
+        internal static int AddClicks(NoteClicksDto report, JObject json)
+        {
+            var rows = (json["rows"] as JArray) ?? new JArray();
+            foreach (var row in rows)
+            {
+                var id = ExtractNewsId((string)row["keys"]?.FirstOrDefault());
+                if (id == null) continue;
+                report.Clicks.TryGetValue(id.Value, out var sum);
+                report.Clicks[id.Value] = sum + (int)Math.Round((double?)row["clicks"] ?? 0);
+            }
+            return rows.Count;
         }
 
         // ------------------------------------------------------------------ consulta

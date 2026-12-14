@@ -131,10 +131,13 @@ namespace Rino.BackendApi
             services.AddSingleton(config);
             services.AddManagers();
             services.AddScoped<IAuthorizationHandler, HasPermissionsHandler>();
+            services.AddScoped<IAuthorizationHandler, AdministratorHandler>();
             services.AddAuthorization(options =>
             {
                 options.AddPolicy("HasPermissionPolicy", policy =>
                     policy.Requirements.Add(new HasPermissionRequirement(CustomAuthorizationType.HasAccessToControllerAndAction)));
+                options.AddPolicy("AdministratorPolicy", policy =>
+                    policy.RequireAuthenticatedUser().AddRequirements(new AdministratorRequirement()));
             });
             services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 .AddCookie()

@@ -24,6 +24,27 @@ namespace Rino.BackendApi.Attributes
         public HasPermissionRequirement(CustomAuthorizationType customAuthorizationType) => CustomAuthorizationType = customAuthorizationType;
     }
 
+    /// <summary>Solo administradores, sin depender de las acciones cargadas en la base.</summary>
+    public class AdministratorRequirement : IAuthorizationRequirement { }
+
+    public class AdministratorHandler : AuthorizationHandler<AdministratorRequirement>
+    {
+        private readonly ModelContext _dbContext;
+        public AdministratorHandler(ModelContext dbContext) => _dbContext = dbContext;
+
+        protected override async Task HandleRequirementAsync(AuthorizationHandlerContext context, AdministratorRequirement requirement)
+        {
+            var userId = context.User.FindAll(ClaimTypes.NameIdentifier)
+                .Select(c => int.TryParse(c.Value, out var id) ? id : 0)
+                .FirstOrDefault(id => id > 0);
+
+            // Se mira en la base y no en el token: quitar el rol o deshabilitar al usuario corta el acceso enseguida.
+            if (await _dbContext.Users.AnyAsync(u => u.Id == userId && u.IsEnabled && !u.IsDeleted
+                    && u.UserRoles.Any(r => r.Role.Name == "Administrator")))
+                context.Succeed(requirement);
+        }
+    }
+
     public class HasPermissionsHandler : AuthorizationHandler<HasPermissionRequirement>
     {
         private readonly ModelContext _dbContext;
