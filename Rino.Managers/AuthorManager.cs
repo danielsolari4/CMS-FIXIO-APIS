@@ -87,7 +87,11 @@ namespace Rino.Managers
         {
             if (dto == null)
                 throw new EntityException("dto");
-            var author = (await _repository.Get(a => a.Email.Equals(dto.Email))).FirstOrDefault();
+
+            NormalizeOptionalFields(dto);
+            var author = dto.Email.Length == 0
+                ? null
+                : (await _repository.Get(a => a.Email == dto.Email)).FirstOrDefault();
 
             if (author == null)
             {
@@ -127,7 +131,8 @@ namespace Rino.Managers
             if (author == null)
                 throw new EntityException("author");
 
-            if ((await _repository.Get(a => a.Id != dto.Id && a.Email.Equals(dto.Email))).Any())
+            NormalizeOptionalFields(dto);
+            if (dto.Email.Length > 0 && (await _repository.Get(a => a.Id != dto.Id && a.Email == dto.Email)).Any())
                 throw new InUseException("email");
 
             await _repository.Update(await MapFromDto(dto, author));
@@ -152,6 +157,13 @@ namespace Rino.Managers
         public async Task<int> Count()
         {
             return await _repository.Count();
+        }
+
+        private static void NormalizeOptionalFields(AuthorDto dto)
+        {
+            dto.Email = dto.Email?.Trim() ?? string.Empty;
+            // Solr builds the byline in SQL with FirstName + ' ' + LastName.
+            dto.LastName = dto.LastName?.Trim() ?? string.Empty;
         }
 
         private AuthorDto MapToDto(Author author, bool includeNews = false, bool includeMedia = false)

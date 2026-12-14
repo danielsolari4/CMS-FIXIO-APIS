@@ -26,6 +26,9 @@ namespace Rino.Managers
 
         /// <summary>Vistas por hora del día, promedio de un día, en los últimos <paramref name="days"/> días completos (7 a 90, por defecto 28).</summary>
         Task<ReadingHoursDto> GetHours(int? days);
+
+        /// <summary>Vistas por canal y tiempo de lectura de cada nota, desde <paramref name="from"/> hasta hoy. No lanza ni cachea: lo hace quien arma el informe.</summary>
+        Task<NoteReadingReportDto> GetNoteReading(DateTime from);
     }
 
     /// <summary>
@@ -296,6 +299,62 @@ namespace Rino.Managers
                 return domain.Length > 0 ? "https://www." + domain : null;
             }
             return Uri.TryCreate(site, UriKind.Absolute, out var u) && (u.Scheme == "http" || u.Scheme == "https") ? u.GetLeftPart(UriPartial.Authority) : null;
+        }
+
+        // ------------------------------------------------------------------ lectura por nota
+
+        private const int ReadingPage = 100000;
+        private const int ReadingMaxRows = 600000;
+
+        public async Task<NoteReadingReportDto> GetNoteReading(DateTime from)
+        {
+            if (!Configured) return new NoteReadingReportDto { Status = "not_configured" };
+            if (!DigitsOnly.IsMatch(PropertyId))
+                return new NoteReadingReportDto { Status = "error", Message = "El ID de la propiedad de Analytics tiene que ser un número." };
+
+            var report = new NoteReadingReportDto { Status = "ok" };
+            try
+            {
+                for (var offset = 0; offset < ReadingMaxRows; offset += ReadingPage)
+                {
+                    var json = await Post("runReport", new JObject
+                    {
+                        ["dateRanges"] = new JArray(new JObject { ["startDate"] = from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), ["endDate"] = "today" }),
+                        ["dimensions"] = new JArray(new JObject { ["name"] = "pagePath" }, new JObject { ["name"] = "sessionDefaultChannelGroup" }),
+                        ["metrics"] = new JArray(new JObject { ["name"] = "screenPageViews" }, new JObject { ["name"] = "userEngagementDuration" }),
+                        // Solo rutas que pueden ser notas: ".../titulo_123".
+                        ["dimensionFilter"] = new JObject { ["filter"] = new JObject { ["fieldName"] = "pagePath", ["stringFilter"] = new JObject { ["matchType"] = "PARTIAL_REGEXP", ["value"] = "_[0-9]+" } } },
+                        ["offset"] = offset,
+                        ["limit"] = ReadingPage,
+                    });
+                    AddReading(report, json);
+                    if (offset + ReadingPage >= ((int?)json["rowCount"] ?? 0)) break;
+                }
+                return report;
+            }
+            catch (System.Exception ex)
+            {
+                CMSLogger.Info("Analytics: " + ex.Message);
+                return new NoteReadingReportDto { Status = "error", Message = ex is AnalyticsException || ex is GoogleAuthException ? ex.Message : "No se pudo leer Google Analytics." };
+            }
+        }
+
+        /// <summary>Suma a cada nota sus filas: una nota tiene varias rutas (cambio de título, AMP) y un canal por fila.</summary>
+        internal static void AddReading(NoteReadingReportDto report, JObject json)
+        {
+            report.TimeZone = (string)json["metadata"]?["timeZone"] ?? report.TimeZone;
+            foreach (var row in (json["rows"] as JArray) ?? new JArray())
+            {
+                var path = ((string)row["dimensionValues"]?[0]?["value"])?.Trim();
+                if (string.IsNullOrEmpty(path)) continue;
+                var id = DiscoverManager.ExtractNewsId("https://sitio.invalid" + (path.StartsWith("/") ? path : "/" + path));
+                if (id == null) continue;
+
+                if (!report.Notes.TryGetValue(id.Value, out var note)) report.Notes[id.Value] = note = new NoteReadingDto();
+                Add(note.Views, (string)row["dimensionValues"]?[1]?["value"], Int((string)row["metricValues"]?[0]?["value"]));
+                if (double.TryParse((string)row["metricValues"]?[1]?["value"], NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds))
+                    note.Seconds += seconds;
+            }
         }
 
         // ------------------------------------------------------------------ horas de lectura

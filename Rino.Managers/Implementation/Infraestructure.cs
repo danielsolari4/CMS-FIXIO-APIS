@@ -37,6 +37,7 @@ namespace Rino.Managers.Implementation
             services.AddScoped<ITrendsManager, TrendsManager>();
             services.AddScoped<IDiscoverManager, DiscoverManager>();
             services.AddScoped<IAnalyticsManager, AnalyticsManager>();
+            services.AddScoped<IPerformanceManager, PerformanceManager>();
             services.AddScoped<ISettingsManager, SettingsManager>();
             services.AddScoped<IPaywallManager, PaywallManager>();
             services.AddScoped<ICacheInvalidationManager, CacheInvalidationManager>();
