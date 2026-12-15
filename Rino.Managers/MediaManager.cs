@@ -364,7 +364,8 @@ namespace Rino.Managers
 
                 if (!string.IsNullOrWhiteSpace(mediaDto.Keywords))
                 {
-                    var keywords = mediaDto.Keywords.Split(',').Select(k => k.Trim().ToLower());
+                    // Distinct: una palabra clave repetida en la lista hace que EF falle por clave duplicada (MediaId, KeywordId).
+                    var keywords = mediaDto.Keywords.Split(',').Select(k => k.Trim().ToLower()).Where(k => k.Length > 0).Distinct().ToList();
                     newMedia.Keywords = string.Empty;
 
                     foreach (var sKeyword in keywords)
@@ -457,7 +458,8 @@ namespace Rino.Managers
 
         private async Task UpdateKeywords(MediaDto mediaDto, Media media)
         {
-            var keywords = !string.IsNullOrWhiteSpace(mediaDto.Keywords) ? mediaDto.Keywords.Split(',').Select(k => k.Trim().ToLower()) : new List<string>();
+            // Distinct: una palabra clave repetida en la lista hace que EF falle por clave duplicada (MediaId, KeywordId).
+            var keywords = !string.IsNullOrWhiteSpace(mediaDto.Keywords) ? mediaDto.Keywords.Split(',').Select(k => k.Trim().ToLower()).Where(k => k.Length > 0).Distinct().ToList() : new List<string>();
             media.Keywords = string.Empty;
 
             foreach (var sKeyword in keywords)

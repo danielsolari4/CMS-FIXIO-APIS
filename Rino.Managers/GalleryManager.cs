@@ -181,7 +181,8 @@ namespace Rino.Managers
 
                 if (galleryDto.Media != null && galleryDto.Media.Any())
                 {
-                    foreach (var m in galleryDto.Media)
+                    // Si la misma foto viene dos veces, EF falla por clave duplicada (MediaId, GalleryId): se queda la primera.
+                    foreach (var m in galleryDto.Media.GroupBy(x => x.Id).Select(g => g.First()))
                     {
                         var media = await _mediaRepository.GetById(m.Id);
 
@@ -191,6 +192,7 @@ namespace Rino.Managers
                         var mediaGallery = new MediaGallery
                         {
                             Media = media,
+                            MediaId = media.Id,
                             Order = m.Order
                         };
                         newGallery.MediaGalleries.Add(mediaGallery);
@@ -215,14 +217,15 @@ namespace Rino.Managers
 
         private async Task UpdateMedia(GalleryDto galleryDto, Gallery gallery)
         {
-            var mediaToRemove = gallery.MediaGalleries.Where(media => !galleryDto.Media.Any(m => m.Id == media.MediaId)).ToArray();
+            // Si la misma foto viene dos veces, EF falla por clave duplicada (MediaId, GalleryId): se queda la primera.
+            var dtoMedia = (galleryDto.Media ?? new List<MediaDto>()).GroupBy(m => m.Id).Select(g => g.First()).ToList();
 
-            if (mediaToRemove != null && mediaToRemove.Any())
-                foreach (var media in mediaToRemove)
-                    gallery.MediaGalleries.Remove(media);
+            var mediaToRemove = gallery.MediaGalleries.Where(media => !dtoMedia.Any(m => m.Id == media.MediaId)).ToArray();
 
-            if (galleryDto.Media != null && galleryDto.Media.Any())
-                foreach (var mediaDto in galleryDto.Media)
+            foreach (var media in mediaToRemove)
+                gallery.MediaGalleries.Remove(media);
+
+            foreach (var mediaDto in dtoMedia)
                 {
                     var mediaGallery = gallery.MediaGalleries.FirstOrDefault(h => h.MediaId == mediaDto.Id);
 
@@ -236,6 +239,7 @@ namespace Rino.Managers
                         var mg = new MediaGallery
                         {
                             Media = media,
+                            MediaId = media.Id,
                             Order = mediaDto.Order
                         };
                         gallery.MediaGalleries.Add(mg);
