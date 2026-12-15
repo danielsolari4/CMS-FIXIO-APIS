@@ -6,6 +6,8 @@ using System.Reflection;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Rino.Utils.Exception;
 
 namespace Rino.FrontendApi.Controllers.ExceptionController
@@ -134,20 +136,22 @@ namespace Rino.FrontendApi.Controllers.ExceptionController
             return BadRequest(new { Message = message });
         }
 
-        private void LogError(Exception exceptionMessage)
+        private void LogError(Exception exception)
         {
             try
             {
-                var logDirectory = Path.Combine(AppContext.BaseDirectory, "Logs");
-                Directory.CreateDirectory(logDirectory);
-                var filePath = Path.Combine(logDirectory, "Error.txt");
+                // Va a la salida estándar (docker logs); el Error.txt dentro del contenedor se perdía al recrearlo.
+                var logger = HttpContext?.RequestServices.GetService<ILoggerFactory>()?.CreateLogger(GetType().FullName);
+                if (logger == null) return;
 
-                using (StreamWriter writer = new StreamWriter(filePath, true))
-                {
-                    writer.WriteLine("Message :" + exceptionMessage.Message + "<br/>" + Environment.NewLine + "StackTrace :" + exceptionMessage.StackTrace +
-                                     "" + Environment.NewLine + "Date :" + DateTime.Now.ToString());
-                    writer.WriteLine(Environment.NewLine + "-----------------------------------------------------------------------------" + Environment.NewLine);
-                }
+                var request = HttpContext.Request;
+                logger.LogError(exception, "Fallo en {Method} {Path}{Query} usuario={User} ip={Ip} origen={Origin}",
+                    request.Method,
+                    request.Path.Value,
+                    request.QueryString.HasValue ? request.QueryString.Value : string.Empty,
+                    HttpContext.User?.Identity?.Name ?? "anonimo",
+                    request.Headers["CF-Connecting-IP"].FirstOrDefault() ?? HttpContext.Connection.RemoteIpAddress?.ToString(),
+                    request.Headers["Origin"].FirstOrDefault() ?? "-");
             }
             catch
             {
