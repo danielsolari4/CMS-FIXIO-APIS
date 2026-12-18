@@ -34,6 +34,7 @@ namespace Rino.Managers.Implementation
             services.AddScoped<IBackloadManager, BackloadManager>();
             services.AddScoped<IAmazonS3Manager, AmazonS3Manager>();
             services.AddScoped<IStatsManager, StatsManager>();
+            services.AddScoped<INewsHistoryManager, NewsHistoryManager>();
             services.AddScoped<ITrendsManager, TrendsManager>();
             services.AddScoped<IDiscoverManager, DiscoverManager>();
             services.AddScoped<IAnalyticsManager, AnalyticsManager>();

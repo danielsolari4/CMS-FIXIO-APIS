@@ -132,8 +132,11 @@ namespace Rino.BackendApi
             services.AddManagers();
             services.AddScoped<IAuthorizationHandler, HasPermissionsHandler>();
             services.AddScoped<IAuthorizationHandler, AdministratorHandler>();
+            services.AddScoped<IAuthorizationHandler, NewsHistoryHandler>();
             services.AddAuthorization(options =>
             {
+                options.AddPolicy("NewsHistoryPolicy", policy =>
+                    policy.RequireAuthenticatedUser().AddRequirements(new NewsHistoryRequirement()));
                 options.AddPolicy("HasPermissionPolicy", policy =>
                     policy.Requirements.Add(new HasPermissionRequirement(CustomAuthorizationType.HasAccessToControllerAndAction)));
                 options.AddPolicy("AdministratorPolicy", policy =>

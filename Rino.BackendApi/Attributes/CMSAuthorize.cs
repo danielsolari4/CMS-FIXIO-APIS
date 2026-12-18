@@ -45,6 +45,44 @@ namespace Rino.BackendApi.Attributes
         }
     }
 
+    /// <summary>
+    /// Ver el historial de versiones de las notas: lo puede quien puede editar notas (acción News/Put).
+    /// Así no hace falta cargar acciones nuevas en la tabla de permisos de cada base.
+    /// </summary>
+    public class NewsHistoryRequirement : IAuthorizationRequirement { }
+
+    public class NewsHistoryHandler : AuthorizationHandler<NewsHistoryRequirement>
+    {
+        private readonly ModelContext _dbContext;
+        private readonly IApplicationUserManager _applicationUserManager;
+        public NewsHistoryHandler(ModelContext dbContext, IApplicationUserManager applicationUserManager)
+        {
+            _dbContext = dbContext;
+            _applicationUserManager = applicationUserManager;
+        }
+
+        protected override async Task HandleRequirementAsync(AuthorizationHandlerContext context, NewsHistoryRequirement requirement)
+        {
+            if (context.User?.Identity?.IsAuthenticated != true)
+                return;
+
+            var userId = context.User.FindAll(ClaimTypes.NameIdentifier)
+                .Select(c => int.TryParse(c.Value, out var id) ? id : 0)
+                .FirstOrDefault(id => id > 0);
+            var rolesJson = context.User.Claims.FirstOrDefault(x => x.Type == ClaimTypes.UserData)?.Value;
+            if (userId == 0 || string.IsNullOrEmpty(rolesJson))
+                return;
+
+            var user = await _dbContext.Users.FirstOrDefaultAsync(x => x.Id == userId);
+            if (user == null || !user.IsEnabled || user.IsDeleted)
+                return;
+
+            var roles = JsonConvert.DeserializeObject<List<int>>(rolesJson);
+            if (await _applicationUserManager.HasAccessToActionAsync("News", "Put", roles))
+                context.Succeed(requirement);
+        }
+    }
+
     public class HasPermissionsHandler : AuthorizationHandler<HasPermissionRequirement>
     {
         private readonly ModelContext _dbContext;

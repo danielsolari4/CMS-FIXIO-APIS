@@ -25,14 +25,16 @@ namespace Rino.BackendApi.Controllers
         private readonly AppSettings _appSettings;
         private readonly IBackloadManager _backloadManager;
         private readonly IStatsManager _statsManager;
+        private readonly INewsHistoryManager _history;
 
-        public NewsController(INewsManager manager, IUserManager userManager, AppSettings appSettings, IBackloadManager backloadManager, IStatsManager statsManager)
+        public NewsController(INewsManager manager, IUserManager userManager, AppSettings appSettings, IBackloadManager backloadManager, IStatsManager statsManager, INewsHistoryManager history)
         {
             _manager = manager;
             _userManager = userManager;
             _appSettings = appSettings;
             _backloadManager = backloadManager;
             _statsManager = statsManager;
+            _history = history;
         }
 
         [HttpGet]
@@ -147,6 +149,14 @@ namespace Rino.BackendApi.Controllers
 
                     var result = await _manager.Add(newsDto);
 
+                    // Historial de versiones (si el cliente lo tiene activado). La nota nueva siempre nace en borrador.
+                    if (result != null && result.Id > 0)
+                    {
+                        newsDto.Id = result.Id;
+                        newsDto.Status = result.Status;
+                        _history.Save(newsDto, GetLoggedUser()?.Email);
+                    }
+
                     return Ok(CMSResponse(result));
                 });
         }
@@ -160,6 +170,9 @@ namespace Rino.BackendApi.Controllers
                         throw new ModelException(ModelState.GetErrorMessage());
 
                     await _manager.Update(newsDto);
+
+                    // Historial de versiones (si el cliente lo tiene activado). Nunca hace fallar el guardado.
+                    _history.Save(newsDto, GetLoggedUser()?.Email);
 
                     return Ok();
                 });

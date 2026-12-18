@@ -22,6 +22,7 @@ namespace Rino.Dtos.Configuration
         public AmazonS3 AmazonS3 { get; set; }
         public TokenSettings TokenSettings { get; set; }
         public MongoDb MongoDb { get; set; }
+        public NewsHistorySettings NewsHistory { get; set; } = new NewsHistorySettings();
         public MobileApp MobileApp { get; set; }
         public SyncLayout SyncLayout { get; set; }
         public CacheInvalidation CacheInvalidation { get; set; }
@@ -381,5 +382,19 @@ namespace Rino.Dtos.Configuration
         public string DatabaseName { get; set; }
         public string NameCollectionAssetsViewCount { get; set; }
         public string NameCollectionNewsViewStats { get; set; }
+    }
+
+    /// <summary>
+    /// Historial de versiones de las notas. Cada guardado queda como una versión comprimida en Mongo (misma conexión que
+    /// <see cref="MongoDb"/>, pero otra base, para poder borrarla sin tocar nada más). Apagado por defecto: cada cliente
+    /// lo activa con <c>appSettings__newsHistory__enabled=true</c>. No entra en el respaldo de SQL.
+    /// </summary>
+    public class NewsHistorySettings
+    {
+        public bool Enabled { get; set; }
+        /// <summary>Cuánto se conserva cada versión.</summary>
+        public int RetentionDays { get; set; } = 365;
+        public string DatabaseName { get; set; } = "cmsversions";
+        public string CollectionName { get; set; } = "newsversions";
     }
 }
