@@ -55,7 +55,7 @@ namespace Rino.FrontendApi.Controllers
         
         public async Task<IActionResult> GetAllSolr()
         {
-            return await TryJsonResultAsync(async () => Ok(await SolrHelper.ExecuteQuery(SolrCore.CATEGORY,
+            return await TryJsonResultAsync(async () => Ok(await SolrHelper.ExecuteQueryStrict(SolrCore.CATEGORY,
                 HttpUtility.UrlDecode(HttpUtility.UrlDecode(HttpContext.Request.QueryString.ToString())), _appSettings.Solr)));
         }
 

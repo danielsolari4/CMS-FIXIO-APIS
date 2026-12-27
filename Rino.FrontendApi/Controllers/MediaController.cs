@@ -78,7 +78,7 @@ namespace Rino.FrontendApi.Controllers
         
         public async Task<IActionResult> GetAllSolr()
         {
-            return await TryJsonResultAsync(async () => Ok(await SolrHelper.ExecuteQuery(SolrCore.MEDIA, HttpUtility.UrlDecode(Request.QueryString.ToString()), _appSettings.Solr)));
+            return await TryJsonResultAsync(async () => Ok(await SolrHelper.ExecuteQueryStrict(SolrCore.MEDIA, HttpUtility.UrlDecode(Request.QueryString.ToString()), _appSettings.Solr)));
         }
 
         private static readonly string[] dmValidAuthorities = { "dailymotion.com", "www.dailymotion.com", "dai.ly", "www.dai.ly" };

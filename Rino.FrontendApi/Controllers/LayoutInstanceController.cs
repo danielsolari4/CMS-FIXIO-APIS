@@ -147,7 +147,7 @@ namespace Rino.FrontendApi.Controllers
         {
             return await TryJsonResultAsync(async () =>
             {
-                return Ok(await SolrHelper.ExecuteQuery(SolrCore.LAYOUTINSTANCE,
+                return Ok(await SolrHelper.ExecuteQueryStrict(SolrCore.LAYOUTINSTANCE,
                     HttpUtility.UrlDecode(Request.QueryString.ToString()), _appSettings.Solr));
             });
         }
@@ -158,7 +158,7 @@ namespace Rino.FrontendApi.Controllers
         {
             return await TryJsonResultAsync(async () =>
             {
-                var result = await SolrHelper.GetLayoutInstanceByNodeId(nodeId, _appSettings.Solr);
+                var result = await SolrHelper.ExecuteQueryStrict(SolrCore.LAYOUTINSTANCEBYNODE, "q=NodeId:" + nodeId, _appSettings.Solr);
                 return Ok(result);
             });
         }

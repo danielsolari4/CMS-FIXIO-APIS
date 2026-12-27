@@ -34,6 +34,11 @@ namespace Rino.FrontendApi.Controllers.ExceptionController
                 var res = await Try.It(action);
                 return res;
             }
+            catch (Rino.Utils.Solr.SolrUnavailableException ex)
+            {
+                LogError(ex);
+                return StatusCode(503, ex.Message);
+            }
             catch (EntityException ex)
             {
                 LogError(ex);

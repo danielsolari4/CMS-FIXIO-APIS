@@ -14,35 +14,72 @@ namespace Rino.Utils.Solr
     {
         private static readonly HttpClient StatusClient = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
 
+        // Un solo cliente para las consultas: reutiliza las conexiones. Abrir una por consulta
+        // agota los puertos del contenedor cuando sube el tráfico.
+        private static readonly HttpClient QueryClient = new HttpClient(new SocketsHttpHandler
+        {
+            PooledConnectionIdleTimeout = TimeSpan.FromSeconds(30),
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+        });
+
+        /// <summary>Si Solr falla, deja el error en el log y devuelve un objeto vacío.</summary>
         public static async Task<dynamic> ExecuteQuery(SolrCore core, string q, SolrConfig config)
+        {
+            try
+            {
+                return await Select(core, q, config);
+            }
+            catch (System.Exception ex)
+            {
+                LogFailure(core, ex);
+                return JsonConvert.DeserializeObject<dynamic>("{}");
+            }
+        }
+
+        /// <summary>
+        /// Para respuestas que van directo al cliente: si Solr no responde lanza
+        /// <see cref="SolrUnavailableException"/>, para no entregar un vacío como si fuera un dato.
+        /// Una consulta mal armada (4xx) sigue devolviendo un objeto vacío.
+        /// </summary>
+        public static async Task<dynamic> ExecuteQueryStrict(SolrCore core, string q, SolrConfig config)
+        {
+            try
+            {
+                return await Select(core, q, config);
+            }
+            catch (System.Exception ex)
+            {
+                LogFailure(core, ex);
+
+                var status = (ex as HttpRequestException)?.StatusCode;
+                if (status >= HttpStatusCode.BadRequest && status < HttpStatusCode.InternalServerError)
+                    return JsonConvert.DeserializeObject<dynamic>("{}");
+
+                throw new SolrUnavailableException(ex);
+            }
+        }
+
+        private static async Task<dynamic> Select(SolrCore core, string q, SolrConfig config)
         {
             var solrCoreUrl = GetCoreUrl(core, config);
 
-            if (!string.IsNullOrWhiteSpace(solrCoreUrl) && !string.IsNullOrWhiteSpace(q))
+            if (string.IsNullOrWhiteSpace(solrCoreUrl) || string.IsNullOrWhiteSpace(q))
+                return JsonConvert.DeserializeObject<dynamic>("{}");
+
+            if (q.Contains("wt="))
             {
-                if (q.Contains("wt="))
-                {
-                    q = q.Replace("wt=json", string.Empty).Replace("wt=xml", string.Empty).Replace("wt=python", string.Empty)
-                         .Replace("wt=ruby", string.Empty).Replace("wt=php", string.Empty).Replace("wt=csv", string.Empty);
-                }
-
-                string address = string.Format("{0}select?{1}&wt=json", solrCoreUrl, q.Replace("?",""));
-
-                using (var client = new WebClient() { Encoding = Encoding.UTF8 })
-                {
-                    try
-                    {
-                        var result = await Task.FromResult(client.DownloadString(new Uri(address)));
-                        return JsonConvert.DeserializeObject(result.ToString());
-                    }
-                    catch (WebException)
-                    { }
-                    catch (System.Exception)
-                    { }
-                }
+                q = q.Replace("wt=json", string.Empty).Replace("wt=xml", string.Empty).Replace("wt=python", string.Empty)
+                     .Replace("wt=ruby", string.Empty).Replace("wt=php", string.Empty).Replace("wt=csv", string.Empty);
             }
 
-            return await Task.FromResult(JsonConvert.DeserializeObject<dynamic>("{}"));
+            var address = string.Format("{0}select?{1}&wt=json", solrCoreUrl, q.Replace("?", ""));
+            var body = await QueryClient.GetStringAsync(new Uri(address));
+            return JsonConvert.DeserializeObject(body);
+        }
+
+        private static void LogFailure(SolrCore core, System.Exception ex)
+        {
+            Console.Error.WriteLine($"Solr {core}: {ex.GetType().Name}: {ex.Message} {ex.InnerException?.Message}");
         }
 
         public static async Task<dynamic> DataImport(SolrCore core, SolrConfig config, bool isFull = false)
@@ -312,6 +349,11 @@ namespace Rino.Utils.Solr
 
             return string.Empty;
         }
+    }
+
+    public class SolrUnavailableException : System.Exception
+    {
+        public SolrUnavailableException(System.Exception inner) : base("El buscador no está disponible.", inner) { }
     }
 
     public enum SolrCore

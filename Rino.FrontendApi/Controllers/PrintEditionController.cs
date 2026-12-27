@@ -61,7 +61,7 @@ namespace Rino.FrontendApi.Controllers
         {
             return await TryJsonResultAsync(async () =>
             {
-                return Ok(await SolrHelper.ExecuteQuery(SolrCore.PRINTEDITION, HttpUtility.UrlDecode(HttpContext.Request.QueryString.ToString()), _appSettings.Solr));
+                return Ok(await SolrHelper.ExecuteQueryStrict(SolrCore.PRINTEDITION, HttpUtility.UrlDecode(HttpContext.Request.QueryString.ToString()), _appSettings.Solr));
             });
         }
     }

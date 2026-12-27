@@ -23,7 +23,7 @@ namespace Rino.FrontendApi.Controllers
         
         public async Task<IActionResult> GetAllSolr()
         {
-            return Ok(await SolrHelper.ExecuteQuery(SolrCore.GALLERY, HttpUtility.UrlDecode(Request.QueryString.ToString()), _appSettings.Solr));
+            return await TryJsonResultAsync(async () => Ok(await SolrHelper.ExecuteQueryStrict(SolrCore.GALLERY, HttpUtility.UrlDecode(Request.QueryString.ToString()), _appSettings.Solr)));
         }
     }
 }

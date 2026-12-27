@@ -26,7 +26,7 @@ namespace Rino.FrontendApi.Controllers
         [Route("GetAllSolr")]
         public async Task<IActionResult> GetAllSolr()
         {
-            return await TryJsonResultAsync(async () => Ok(await SolrHelper.ExecuteQuery(SolrCore.WIDGET,
+            return await TryJsonResultAsync(async () => Ok(await SolrHelper.ExecuteQueryStrict(SolrCore.WIDGET,
                 HttpUtility.UrlDecode(HttpUtility.UrlDecode(HttpContext.Request.QueryString.ToString())), _appSettings.Solr)));
         }
 

@@ -43,7 +43,7 @@ namespace Rino.FrontendApi.Controllers
         
         public async Task<IActionResult> GetChannels()
         {
-            return Ok(await SolrHelper.ExecuteQuery(SolrCore.CHANNEL, HttpUtility.UrlDecode(Request.QueryString.ToString()), _appSettings.Solr));
+            return await TryJsonResultAsync(async () => Ok(await SolrHelper.ExecuteQueryStrict(SolrCore.CHANNEL, HttpUtility.UrlDecode(Request.QueryString.ToString()), _appSettings.Solr)));
         }
 
         #endregion
